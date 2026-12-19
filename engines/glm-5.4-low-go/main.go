@@ -87,18 +87,6 @@ func (sess *session) choose(r *request) map[string]interface{} {
 	for _, s := range r.Legal {
 		given[s] = true
 	}
-	if p.side == Black {
-		// The shared verifier removes the wrong pawn on a *black* en passant
-		// capture, so such a move would corrupt the game state. Never play it.
-		kept := legal[:0]
-		for _, m := range legal {
-			if m&mfEP == 0 {
-				kept = append(kept, m)
-			}
-		}
-		legal = kept
-	}
-
 	budget := sess.budget(r.Ply)
 	if len(r.Legal) == 1 {
 		budget = int64(time.Millisecond)

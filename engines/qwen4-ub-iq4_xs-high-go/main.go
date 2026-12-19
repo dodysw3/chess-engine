@@ -573,12 +573,12 @@ func (e *Engine) GenMoves(ms []Move, capturesOnly bool) []Move {
 			if !capturesOnly {
 				if us == WHITE {
 					if sq == 60 {
-						if e.Castling&1 != 0 && e.Sq[61] == EMPTY && e.Sq[62] == EMPTY &&
+						if e.Castling&1 != 0 && e.Sq[63] == ROOK|WHITE && e.Sq[61] == EMPTY && e.Sq[62] == EMPTY &&
 							!e.Attacked(60, BLACK) && !e.Attacked(61, BLACK) && !e.Attacked(62, BLACK) {
 							ms[n] = Move{From: 60, To: 62, Flags: MF_CASTLE}
 							n++
 						}
-						if e.Castling&2 != 0 && e.Sq[59] == EMPTY && e.Sq[58] == EMPTY && e.Sq[57] == EMPTY &&
+						if e.Castling&2 != 0 && e.Sq[56] == ROOK|WHITE && e.Sq[59] == EMPTY && e.Sq[58] == EMPTY && e.Sq[57] == EMPTY &&
 							!e.Attacked(60, BLACK) && !e.Attacked(59, BLACK) && !e.Attacked(58, BLACK) {
 							ms[n] = Move{From: 60, To: 58, Flags: MF_CASTLE}
 							n++
@@ -586,12 +586,12 @@ func (e *Engine) GenMoves(ms []Move, capturesOnly bool) []Move {
 					}
 				} else {
 					if sq == 4 {
-						if e.Castling&4 != 0 && e.Sq[5] == EMPTY && e.Sq[6] == EMPTY &&
+						if e.Castling&4 != 0 && e.Sq[7] == ROOK|BLACK && e.Sq[5] == EMPTY && e.Sq[6] == EMPTY &&
 							!e.Attacked(4, WHITE) && !e.Attacked(5, WHITE) && !e.Attacked(6, WHITE) {
 							ms[n] = Move{From: 4, To: 6, Flags: MF_CASTLE}
 							n++
 						}
-						if e.Castling&8 != 0 && e.Sq[3] == EMPTY && e.Sq[2] == EMPTY && e.Sq[1] == EMPTY &&
+						if e.Castling&8 != 0 && e.Sq[0] == ROOK|BLACK && e.Sq[3] == EMPTY && e.Sq[2] == EMPTY && e.Sq[1] == EMPTY &&
 							!e.Attacked(4, WHITE) && !e.Attacked(3, WHITE) && !e.Attacked(2, WHITE) {
 							ms[n] = Move{From: 4, To: 2, Flags: MF_CASTLE}
 							n++

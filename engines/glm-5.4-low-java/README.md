@@ -22,15 +22,12 @@ there is no Java under `/usr`, so the runtime is shipped inside the directory.
 
 ## Rules
 
-The shared verifier owns the rules, and two of its behaviours differ from the laws
-of chess, so the engine mirrors them when playing (`CASTLE_KEEP_API`,
-`STRICT_CASTLING = false` in `Board.java`):
+The shared verifier owns the rules. The engine's board follows the same rules
+(standard castling rights and the through-check test, en passant); earlier
+mirroring of two verifier bugs (the d1/d2 castling-rights quirk and unchecked
+castling transit squares) was removed after the verifier was corrected.
 
-- castling rights: a move touching d2 drops `Q`, d1 drops `q`, and a king move
-  drops only its kingside right;
-- castling is not checked against the squares the king passes through.
-
-`Test perft` switches to the standard rules and passes the six classic positions.
+`Test perft` passes the six classic positions.
 
 ## Building and testing
 

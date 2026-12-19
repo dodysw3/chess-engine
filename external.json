@@ -88,6 +88,18 @@
       "dir": "engines/glm-5.4-low-java",
       "timeout": 1
     },
+    "qwen4-ub-iq4_xs-high-java": {
+      "cmd": [
+        "./engine",
+        "--budget-ms",
+        "900"
+      ],
+      "dir": "engines/qwen4-ub-iq4_xs-high-java",
+      "timeout": 12,
+      "sandbox": false,
+      "as_bytes": 4294967296,
+      "nproc": 8192
+    },
     "qwen4-ub-iq4_xs-high-cpp": {
       "cmd": [
         "./engine",

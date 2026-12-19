@@ -38,9 +38,9 @@ typedef struct {
 } Move;
 
 static const int KNIGHT_OFF[8] = {33, 31, 18, 14, -33, -31, -18, -14};
-static const int KING_OFF[8]   = {17, 19, 16, -16, 1, -1, -17, -19};
+static const int KING_OFF[8]   = {17, 15, 16, -16, 1, -1, -17, -15};
 static const int ROOK_OFF[4]   = {16, -16, 1, -1};
-static const int BISHOP_OFF[4] = {17, 19, -15, -17};
+static const int BISHOP_OFF[4] = {17, 15, -15, -17};
 
 /* ---------- position ---------- */
 typedef struct {
@@ -319,8 +319,8 @@ static int king_sq(const Pos *p, int s) {
 static void gen_moves(const Pos *p, MoveList *ml, int captures_only) {
     int s = p->side;
     int dir = s ? 16 : -16;
-    int start = s ? 6 : 1;   /* rank index of pawn start */
-    int promoRank = s ? 0 : 15;
+    int start = s ? 1 : 6;   /* rank index of pawn start */
+    int promoRank = s ? 15 : 0;
     ml->n = 0;
     for (int sq = 0; sq < 128; sq++) {
         if (sq & 0x88) { sq += 7; continue; }
@@ -339,7 +339,7 @@ static void gen_moves(const Pos *p, MoveList *ml, int captures_only) {
                     ml->mv[ml->n++] = (Move){sq, one, pc, 0, 0, 0};
                     if (r == start) {
                         int two = sq + dir * 2;
-                        if (!p->sq[two]) ml->mv[ml->n++] = (Move){sq, two, pc, 0, 0, 4};
+                        if (two >= 0 && two < 128 && !p->sq[two]) ml->mv[ml->n++] = (Move){sq, two, pc, 0, 0, 4};
                     }
                 }
             }
@@ -369,17 +369,20 @@ static void gen_moves(const Pos *p, MoveList *ml, int captures_only) {
             }
             if (t == KING && !captures_only) {
                 int rights = s ? 4 : 1;
-                if ((p->castle & rights) && !p->sq[sq + 1] && !p->sq[sq + 2] &&
+                if ((p->castle & rights) && p->sq[sq + 3] == PC(ROOK, s) &&
+                    !p->sq[sq + 1] && !p->sq[sq + 2] &&
                     !sq_attacked(p, sq, s ^ 1) && !sq_attacked(p, sq + 1, s ^ 1) &&
                     !sq_attacked(p, sq + 2, s ^ 1))
                     ml->mv[ml->n++] = (Move){sq, sq + 2, pc, 0, 0, 2};
-                if ((p->castle & (rights << 1)) && !p->sq[sq - 1] && !p->sq[sq - 2] &&
+                if ((p->castle & (rights << 1)) && p->sq[sq - 4] == PC(ROOK, s) &&
+                    !p->sq[sq - 1] && !p->sq[sq - 2] &&
                     !p->sq[sq - 3] && !sq_attacked(p, sq, s ^ 1) &&
                     !sq_attacked(p, sq - 1, s ^ 1) && !sq_attacked(p, sq - 2, s ^ 1))
                     ml->mv[ml->n++] = (Move){sq, sq - 2, pc, 0, 0, 3};
             }
         } else {
-            const int *off = t == ROOK ? ROOK_OFF : t == BISHOP ? BISHOP_OFF : BISHOP_OFF;
+            static const int QOFF[8] = {16, -16, 1, -1, 17, 15, -15, -17};
+            const int *off = t == ROOK ? ROOK_OFF : t == BISHOP ? BISHOP_OFF : QOFF;
             int n = t == QUEEN ? 8 : 4;
             for (int i = 0; i < n; i++) {
                 int to = sq;
@@ -464,7 +467,7 @@ static void undo_move(Pos *p, Move m, const Undo *u) {
     int s = p->side;
     int from = m.from, to = m.to;
     int pc = p->sq[to];
-    p->sq[to] = (m.promo) ? PC(PAWN, s) : pc;
+    p->sq[to] = (m.flag == 1) ? EMPTY : u->cap;
     p->sq[from] = pc;
     if (u->cap) p->sq[u->capSq] = u->cap;
     if (m.flag == 2) {
@@ -486,7 +489,7 @@ static void set_fen(Pos *p, const char *fen) {
     p->side = WHITE; p->castle = 0; p->ep = -1; p->halfmove = 0;
     const char *c = fen;
     static const int LT[26] = {
-        3,0,0,0,0,0,0,0,0,0, 6,0,0, 2,0, 1, 5, 4, 0,0,0,0,0,0,0,0 }; /* a..z: b=3,k=6,n=2,p=1,q=5,r=4 */
+        0,3,0,0,0,0,0,0,0,0, 6,0,0, 2,0, 1, 5, 4, 0,0,0,0,0,0,0,0 }; /* a..z: b=3,k=6,n=2,p=1,q=5,r=4 */
     int sq = 0;
     for (; *c && *c != ' '; c++) {
         if (*c == '/') { sq += 16 - (sq & 15); continue; }
@@ -801,7 +804,7 @@ int main(int argc, char **argv) {
 
         Move best;
         best_root(&local, &best);
-        if (!best.from) { /* no moves; shouldn't happen */
+        if (!best.from && !best.to) { /* no moves; shouldn't happen */
             printf("{\"type\":\"move\",\"from\":\"a1\",\"to\":\"a1\"}\n");
             fflush(stdout);
             continue;
@@ -811,7 +814,7 @@ int main(int argc, char **argv) {
         sq_name(best.to, t);
         if (best.promo)
             printf("{\"type\":\"move\",\"from\":\"%s\",\"to\":\"%s\",\"promotion\":\"%c\"}\n",
-                   f, t, "qrbn"[best.promo - 1]);
+                   f, t, "qrbn"[5 - best.promo]);
         else
             printf("{\"type\":\"move\",\"from\":\"%s\",\"to\":\"%s\"}\n", f, t);
         fflush(stdout);

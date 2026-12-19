@@ -46,8 +46,10 @@ B_PAWN_HOME = 0xFF << 8      # black pawns on rank 7 (indices 8..15)
 W_PROMO = 0xFF               # rank 8 (indices 0..7)
 B_PROMO = 0xFF << 56         # rank 1 (indices 56..63)
 
-# castling rights bits: 1=WK 2=WQ 4=BK 8=BQ, keyed by the square involved
-CM = {60: 1, 56: 2, 63: 4, 4: 8, 0: 16, 7: 32}
+# castling rights bits: 1=WK 2=WQ 4=BK 8=BQ, keyed by the square involved.
+# Matches the verifier's _CASTLING_RIGHTS_LOST: king move drops both rights on
+# that file's side; rook move/capture on a home square drops that side's right.
+CM = {60: 3, 56: 2, 63: 1, 4: 12, 0: 8, 7: 4}
 
 # move int: bits 0-5 from, 6-11 to, 12-13 promo (1=N,2=B,3=R,4=Q),
 # bit 14 en-passant, bit 15 castle, bit 16 double push
@@ -540,6 +542,17 @@ class Position:
         self.occ[color] |= 1 << to
         self.pc[frm] = -1
         self.pc[to] = np
+        if flag & F_CASTLE:
+            # move the rook onto the square the king crossed
+            rfrom = {62: 63, 58: 56, 6: 7, 2: 0}[to]
+            rto = {63: 61, 56: 59, 7: 5, 0: 3}[rfrom]
+            ridx = _bb(color, ROOK)
+            self.bb[ridx] &= ~(1 << rfrom)
+            self.bb[ridx] |= 1 << rto
+            self.occ[color] &= ~(1 << rfrom)
+            self.occ[color] |= 1 << rto
+            self.pc[rfrom] = -1
+            self.pc[rto] = ridx
         old_castle = self.castle
         new_castle = old_castle & ~CM.get(frm, 0) & ~CM.get(to, 0)
         old_ep = self.ep
@@ -547,6 +560,8 @@ class Position:
         old_half = self.halfmove
         h = self.hash
         h ^= Z_PIECE[pc][frm] ^ Z_PIECE[np][to]
+        if flag & F_CASTLE:
+            h ^= Z_PIECE[ridx][rfrom] ^ Z_PIECE[ridx][rto]
         if captured >= 0:
             h ^= Z_PIECE[captured][cap_sq]
         h ^= Z_CASTLE[old_castle] ^ Z_CASTLE[new_castle]
@@ -570,6 +585,7 @@ class Position:
         frm = m & 63
         to = (m >> 6) & 63
         promo = (m >> 12) & 3
+        flag = (m >> 14) & 7
         color = 0 if pc < 6 else 1
         np = _bb(color, promo) if promo else pc
         self.path.pop()
@@ -592,6 +608,17 @@ class Position:
         self.occ[color] |= 1 << frm
         self.pc[to] = -1
         self.pc[frm] = pc
+        if flag & F_CASTLE:
+            rfrom = {62: 63, 58: 56, 6: 7, 2: 0}[to]
+            rto = {63: 61, 56: 59, 7: 5, 0: 3}[rfrom]
+            ridx = _bb(color, ROOK)
+            self.bb[ridx] &= ~(1 << rto)
+            self.bb[ridx] |= 1 << rfrom
+            self.occ[color] &= ~(1 << rto)
+            self.occ[color] |= 1 << rfrom
+            self.pc[rto] = -1
+            self.pc[rfrom] = ridx
+            h ^= Z_PIECE[ridx][rto] ^ Z_PIECE[ridx][rfrom]
         if captured >= 0:
             self.bb[captured] |= 1 << cap_sq
             self.occ[0 if captured < 6 else 1] |= 1 << cap_sq
@@ -746,24 +773,34 @@ def gen_moves(pos):
                     a ^= lb2
                     ap(sq | (lb2.bit_length() - 1) << 6)
     sq = pos.bb[_bb(side, KING)].bit_length() - 1
+    if sq < 0:
+        return moves
     a = KING_ATT[sq] & ~own
     while a:
         lb = a & -a
         a ^= lb
         ap(sq | (lb.bit_length() - 1) << 6)
     c = pos.castle
+    w_rook = pos.bb[_bb(WHITE, ROOK)]
+    b_rook = pos.bb[_bb(BLACK, ROOK)]
     if side == WHITE:
-        if c & 1 and not (occ & 0x60) and not pos.attacked(60, BLACK) \
+        # kingside: f1/g1 empty, rook on h1, e1/f1/g1 not attacked
+        if c & 1 and not (occ & 0x6000000000000000) and w_rook >> 63 & 1 \
+                and not pos.attacked(60, BLACK) and not pos.attacked(61, BLACK) \
                 and not pos.attacked(62, BLACK):
             ap(60 | 62 << 6 | F_CASTLE << 14)
-        if c & 2 and not (occ & 0x0E) and not pos.attacked(60, BLACK) \
+        # queenside: b1/c1/d1 empty, rook on a1, e1/d1/c1 not attacked
+        if c & 2 and not (occ & 0x0E00000000000000) and w_rook >> 56 & 1 \
+                and not pos.attacked(60, BLACK) and not pos.attacked(59, BLACK) \
                 and not pos.attacked(58, BLACK):
             ap(60 | 58 << 6 | F_CASTLE << 14)
     else:
-        if c & 4 and not (occ & 0x60) and not pos.attacked(4, WHITE) \
+        if c & 4 and not (occ & 0x60) and b_rook >> 7 & 1 \
+                and not pos.attacked(4, WHITE) and not pos.attacked(5, WHITE) \
                 and not pos.attacked(6, WHITE):
             ap(4 | 6 << 6 | F_CASTLE << 14)
-        if c & 8 and not (occ & 0x0E) and not pos.attacked(4, WHITE) \
+        if c & 8 and not (occ & 0x0E) and b_rook & 1 \
+                and not pos.attacked(4, WHITE) and not pos.attacked(3, WHITE) \
                 and not pos.attacked(2, WHITE):
             ap(4 | 2 << 6 | F_CASTLE << 14)
     return moves
@@ -840,6 +877,8 @@ class Qwen4XHighPy(Engine):
         pos = self.pos
         out = []
         for m in moves:
+            if pos.pc[(m >> 6) & 63] == _bb(pos.side ^ 1, KING):
+                continue  # never capture a hanging king
             undo = pos.make(m)
             bad = pos.attacked(pos.king_sq(pos.side ^ 1), pos.side)
             pos.unmake(m, undo)
@@ -954,6 +993,8 @@ class Qwen4XHighPy(Engine):
         n = 0
         for m in moves:
             sc = self.move_score(m, tt_move, ply)
+            if pos.pc[(m >> 6) & 63] == _bb(pos.side ^ 1, KING):
+                continue  # never capture a hanging king (illegal search pos)
             undo = pos.make(m)
             if pos.attacked(pos.king_sq(pos.side ^ 1), pos.side):
                 pos.unmake(m, undo)
@@ -1041,6 +1082,8 @@ class Qwen4XHighPy(Engine):
         moves = gen_moves(pos)
         for m in moves:
             to = (m >> 6) & 63
+            if pos.pc[to] == _bb(pos.side ^ 1, KING):
+                continue  # never capture a hanging king (illegal search pos)
             if in_check:
                 undo = pos.make(m)
                 bad = pos.attacked(pos.king_sq(pos.side ^ 1), pos.side)

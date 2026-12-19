@@ -739,6 +739,14 @@ int main(int argc, char **argv) {
             for (auto &m : rootMoves) {
                 Undo u;
                 makeMove(m, u);
+                // legality: the mover's king must not remain attacked
+                // (same check ab() applies to its own moves)
+                {
+                    int8_t k = side ? 'K' : 'k';
+                    int ks = -1;
+                    for (int i = 0; i < 64; i++) if (board[i] == k) { ks = i; break; }
+                    if (ks >= 0 && attacked(ks, side == 0)) { unmakeMove(m, u); continue; }
+                }
                 int s = -ab(d - 1, -beta, -alpha, 1);
                 unmakeMove(m, u);
                 if (timedOut) break;

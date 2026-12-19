@@ -89,7 +89,8 @@ fn parse_fen(fen: &str) -> Pos {
         "-" => -1,
         s => {
             let b = s.as_bytes();
-            ((b[1] - b'1') as i8) * 8 + (b[0] - b'a') as i8
+            // row 0 = rank 8, so rank r maps to row 8 - r
+            ((7 - (b[1] - b'1')) as i8) * 8 + (b[0] - b'a') as i8
         }
     };
     let mut pos = Pos { board, white, castle, ep, hash: 0 };
@@ -243,14 +244,16 @@ fn gen_moves(pos: &Pos, out: &mut Vec<Mv>, captures_only: bool) {
                     && pos.castle & ok_mask != 0
                 {
                     let _ = opp;
-                    // kingside
-                    if pos.board[(kr * 8 + 5) as usize] == 0
+                    // kingside (rook must be present on h-file)
+                    if pos.board[(kr * 8 + 7) as usize] == if white { 4 } else { -4 }
+                        && pos.board[(kr * 8 + 5) as usize] == 0
                         && pos.board[(kr * 8 + 6) as usize] == 0
                         && !attacked(&pos.board, kr * 8 + 5, !white)
                         && !attacked(&pos.board, kr * 8 + 6, !white)
                     { out.push(Mv { from: ks, to: kr * 8 + 6, promo: 0 }); }
-                    // queenside
-                    if pos.board[(kr * 8 + 1) as usize] == 0
+                    // queenside (rook must be present on a-file)
+                    if pos.board[(kr * 8) as usize] == if white { 4 } else { -4 }
+                        && pos.board[(kr * 8 + 1) as usize] == 0
                         && pos.board[(kr * 8 + 2) as usize] == 0
                         && pos.board[(kr * 8 + 3) as usize] == 0
                         && !attacked(&pos.board, kr * 8 + 3, !white)
@@ -309,6 +312,20 @@ fn make(pos: &mut Pos, m: Mv) -> Undo {
     pos.board[m.to as usize] = np;
     h ^= z().pieces[(np + 6) as usize][m.to as usize];
 
+    // castling: shift the rook to the square the king crossed
+    if p.abs() == 6 && (m.to as i8 - m.from as i8).abs() == 2 {
+        let (rfrom, rto) = if m.to as i8 > m.from as i8 {
+            (m.from + 3, m.from + 1)
+        } else {
+            (m.from - 4, m.from - 1)
+        };
+        let rp = pos.board[rfrom as usize];
+        pos.board[rfrom as usize] = 0;
+        pos.board[rto as usize] = rp;
+        h ^= z().pieces[(rp + 6) as usize][rfrom as usize];
+        h ^= z().pieces[(rp + 6) as usize][rto as usize];
+    }
+
     // castling rights
     let mut c = pos.castle;
     match p {
@@ -350,6 +367,16 @@ fn unmake(pos: &mut Pos, m: Mv, u: Undo) {
     pos.board[m.to as usize] = 0;
     if u.cap_sq != 255 { pos.board[u.cap_sq as usize] = u.captured; }
     else if u.captured != 0 { pos.board[m.to as usize] = u.captured; }
+    if p.abs() == 6 && (m.to as i8 - m.from as i8).abs() == 2 {
+        // undo the castling rook shift
+        let (rfrom, rto) = if m.to as i8 > m.from as i8 {
+            (m.from + 3, m.from + 1)
+        } else {
+            (m.from - 4, m.from - 1)
+        };
+        pos.board[rfrom as usize] = pos.board[rto as usize];
+        pos.board[rto as usize] = 0;
+    }
     pos.white = !pos.white;
     pos.castle = u.castle;
     pos.ep = u.ep;

@@ -281,6 +281,13 @@ impl Board {
             }
         }
     }
+    fn insufficient_material(&self) -> bool {
+        let [pawns, knights, bishops, rooks, queens, _] = self.pieces;
+        const DARK: u64 = 0xaa55_aa55_aa55_aa55;
+        pawns | rooks | queens == 0
+            && ((knights | bishops).count_ones() < 2
+                || knights == 0 && (bishops & DARK == 0 || bishops & !DARK == 0))
+    }
     fn eval(&self, a: &Tables) -> i32 {
         let mut score = 0;
         let o = self.side[0] | self.side[1];
@@ -422,9 +429,7 @@ impl Search {
         if ply >= 90 {
             return b.eval(&self.a);
         }
-        if b.pieces[0] | b.pieces[3] | b.pieces[4] == 0
-            && (b.pieces[1] | b.pieces[2]).count_ones() < 2
-        {
+        if b.insufficient_material() {
             return 0;
         }
         let check = b.attacked(&self.a, b.king(b.c), 1 - b.c);
@@ -634,6 +639,11 @@ pub unsafe extern "C" fn choose(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn bishop_material() {
+        assert!(Board::parse("4kb2/8/8/8/8/8/8/2B1K3 - -", 0).insufficient_material());
+        assert!(!Board::parse("2b1k3/8/8/8/8/8/8/2B1K3 - -", 0).insufficient_material());
+    }
     fn perft(a: &Tables, b: Board, d: usize) -> usize {
         if d == 0 {
             return 1;

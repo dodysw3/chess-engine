@@ -56,31 +56,18 @@ public final class Board {
     final long[] uKey = new long[MAX_PLY + 2];
     final int[] uCastle = new int[MAX_PLY + 2], uEp = new int[MAX_PLY + 2], uHalf = new int[MAX_PLY + 2];
 
-    // Rights lost when a move touches a square (bits: 1=K, 2=Q, 4=k, 8=q).
-    // CASTLE_KEEP_STD follows the laws of chess (used by perft). CASTLE_KEEP_API mirrors the repo's
-    // shared verifier, which owns the rules in battles and on the server: its table drops "Q" when a move
-    // touches d2 and "q" on d1, and a king move drops only its kingside right.
-    static final int[] CASTLE_KEEP_STD = new int[64], CASTLE_KEEP_API = new int[64];
-    static int[] CASTLE_KEEP = CASTLE_KEEP_API;
-    // The verifier also does not test the squares the king passes through, only that it is not in check.
-    static boolean STRICT_CASTLING = false;
+    // Rights lost when a move touches a square (bits: 1=K, 2=Q, 4=k, 8=q). Matches the shared
+    // verifier, which owns the rules in battles and on the server: a king move drops both of its
+    // rights, a rook move or a capture on a rook's home square drops that side's right.
+    static final int[] CASTLE_KEEP = new int[64];
     static {
-        java.util.Arrays.fill(CASTLE_KEEP_STD, 15);
-        CASTLE_KEEP_STD[0] = 13;   // a1
-        CASTLE_KEEP_STD[4] = 12;   // e1
-        CASTLE_KEEP_STD[7] = 14;   // h1
-        CASTLE_KEEP_STD[56] = 7;   // a8
-        CASTLE_KEEP_STD[60] = 3;   // e8
-        CASTLE_KEEP_STD[63] = 11;  // h8
-        java.util.Arrays.fill(CASTLE_KEEP_API, 15);
-        CASTLE_KEEP_API[0] = 13;   // a1: Q
-        CASTLE_KEEP_API[3] = 7;    // d1: q   (verifier quirk)
-        CASTLE_KEEP_API[4] = 14;   // e1: K only (verifier keeps Q)
-        CASTLE_KEEP_API[7] = 14;   // h1: K
-        CASTLE_KEEP_API[11] = 13;  // d2: Q   (verifier quirk)
-        CASTLE_KEEP_API[56] = 7;   // a8: q
-        CASTLE_KEEP_API[60] = 11;  // e8: k only (verifier keeps q)
-        CASTLE_KEEP_API[63] = 11;  // h8: k
+        java.util.Arrays.fill(CASTLE_KEEP, 15);
+        CASTLE_KEEP[0] = 13;   // a1
+        CASTLE_KEEP[4] = 12;   // e1
+        CASTLE_KEEP[7] = 14;   // h1
+        CASTLE_KEEP[56] = 7;   // a8
+        CASTLE_KEEP[60] = 3;   // e8
+        CASTLE_KEEP[63] = 11;  // h8
     }
 
     long occ() { return occW | occB; }
@@ -335,13 +322,13 @@ public final class Board {
             if ((castling & (us == WHITE ? 1 : 4)) != 0 && (occ & (us == WHITE ? 0x60L : 0x6000000000000000L)) == 0
                     && (us == WHITE ? (sq[4] == WK && sq[7] == WR) : (sq[60] == BK && sq[63] == BR))
                     && !attacked(us == WHITE ? 4 : 60, them)
-                    && (!STRICT_CASTLING || (!attacked(us == WHITE ? 5 : 61, them) && !attacked(us == WHITE ? 6 : 62, them)))) {
+                    && !attacked(us == WHITE ? 5 : 61, them) && !attacked(us == WHITE ? 6 : 62, them)) {
                 out[n++] = move(us == WHITE ? 4 : 60, us == WHITE ? 6 : 62, WK + o, EMPTY, 0, F_CASTLE);
             }
             if ((castling & (us == WHITE ? 2 : 8)) != 0 && (occ & (us == WHITE ? 0x0EL : 0x0E00000000000000L)) == 0
                     && (us == WHITE ? (sq[4] == WK && sq[0] == WR) : (sq[60] == BK && sq[56] == BR))
                     && !attacked(us == WHITE ? 4 : 60, them)
-                    && (!STRICT_CASTLING || (!attacked(us == WHITE ? 3 : 59, them) && !attacked(us == WHITE ? 2 : 58, them)))) {
+                    && !attacked(us == WHITE ? 3 : 59, them) && !attacked(us == WHITE ? 2 : 58, them)) {
                 out[n++] = move(us == WHITE ? 4 : 60, us == WHITE ? 2 : 58, WK + o, EMPTY, 0, F_CASTLE);
             }
         }

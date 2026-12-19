@@ -226,8 +226,13 @@ class Astra(Engine):
         b, us, rights, ep = pos
         if ply and (pos in self.path or pos in self.seen):
             return 0
-        if b.count(0) >= 61 and not any(p in b for p in (1, 9, 4, 12, 5, 13)):
-            return 0
+        if not any(p in b for p in (1, 9, 4, 12, 5, 13)):
+            if b.count(0) >= 61:
+                return 0
+            if N not in b and BLACK+N not in b:
+                colors = {(s//10 + s%10) % 2 for s in SQ if b[s] in (B, BLACK+B)}
+                if len(colors) == 1:
+                    return 0
         check = attacked(b, b.index(us+K), us^BLACK)
         if check and depth >= 0 and ply < 14:
             depth += 1
@@ -329,12 +334,12 @@ class Astra(Engine):
         pos = bytes(b), BLACK if turn == 'black' else 0, rights, ep
         candidates = legal(board, turn, castling, None if target == '-' else target)
         self.root = {}
-        allowed = {s.rstrip('+#'): s for s in legal_moves}
+        allowed = set(legal_moves)
         for mv in candidates:
             a, t, q, flag = mv
             san = to_san(board, turn, mv, castling, None if target == '-' else target, candidates)
-            if san.rstrip('+#') in allowed:
-                self.root[SQ[a], SQ[t], ' pnbrq'.index(q.lower()) if q else 0] = allowed[san.rstrip('+#')]
+            if san in allowed:
+                self.root[SQ[a], SQ[t], ' pnbrq'.index(q.lower()) if q else 0] = san
         if not self.root:
             return {'san': legal_moves[0]}
         self.seen.add(pos)

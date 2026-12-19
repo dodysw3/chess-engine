@@ -301,14 +301,14 @@ class Grandmaster(Engine):
             if cap:
                 h ^= ZP[cap][to]
             b[frm] = 0
-            b[to] = promo + p if promo else p
+            b[to] = promo + p - 1 if promo else p
             if p == 6:
                 self.kings[0] = to
             elif p == 14:
                 self.kings[1] = to
             undo = (p, cap, frm, to, promo, flag, self.ep, self.rights)
             if flag == F_EP:
-                cs = to + 8 if p == 9 else to - 8
+                cs = to - 8 if p == 9 else to + 8
                 vc = b[cs]
                 b[cs] = 0
                 h ^= ZP[vc][cs]
@@ -440,7 +440,8 @@ class Grandmaster(Engine):
                                 out.append(frm | t << 6 | pr << 12)
                         else:
                             out.append(frm | t << 6)
-                    elif ep is not None and t == ep and abs(t - frm) in (7, 9):
+                    elif ep is not None and t == ep and t // 8 == r + dr \
+                            and abs(t - frm) in (7, 9):
                         out.append(frm | t << 6 | F_EP << 16)
             elif u == 2:
                 for t in KNIGHT_T[frm]:
@@ -454,20 +455,20 @@ class Grandmaster(Engine):
                 if frm == home:
                     opp = side ^ 8
                     if side == 0 and not self._attacked(st, 60, opp):
-                        if (st.rights & 1 and not b[61] and not b[62]
+                        if (st.rights & 1 and b[63] == 4 and not b[61] and not b[62]
                                 and not self._attacked(st, 61, opp)
                                 and not self._attacked(st, 62, opp)):
                             out.append(60 | 62 << 6 | F_CK << 16)
-                        if (st.rights & 2 and not b[59] and not b[58] and not b[57]
+                        if (st.rights & 2 and b[56] == 4 and not b[59] and not b[58] and not b[57]
                                 and not self._attacked(st, 58, opp)
                                 and not self._attacked(st, 59, opp)):
                             out.append(60 | 58 << 6 | F_CQ << 16)
                     elif side == 8 and not self._attacked(st, 4, opp):
-                        if (st.rights & 4 and not b[5] and not b[6]
+                        if (st.rights & 4 and b[7] == 12 and not b[5] and not b[6]
                                 and not self._attacked(st, 5, opp)
                                 and not self._attacked(st, 6, opp)):
                             out.append(4 | 6 << 6 | F_CK << 16)
-                        if (st.rights & 8 and not b[3] and not b[2] and not b[1]
+                        if (st.rights & 8 and b[0] == 12 and not b[3] and not b[2] and not b[1]
                                 and not self._attacked(st, 2, opp)
                                 and not self._attacked(st, 3, opp)):
                             out.append(4 | 2 << 6 | F_CQ << 16)

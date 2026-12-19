@@ -78,9 +78,9 @@ class Position {
                 }
                 if(p===K&&!tactical&&this.castle){
                     const r=this.castle>>(c>0?0:2)
-                    if((r&3)&&!this.check()){
-                        if((r&1)&&!b[f+1]&&!b[f+2]&&!this.attacked(f+1,-c))this.add(f,f+2)
-                        if((r&2)&&!b[f-1]&&!b[f-2]&&!b[f-3]&&!this.attacked(f-1,-c))this.add(f,f-2)
+                    if((r&3)&&f===(c>0?4:116)&&!this.check()){
+                        if((r&1)&&b[f+3]===c*R&&!b[f+1]&&!b[f+2]&&!this.attacked(f+1,-c))this.add(f,f+2)
+                        if((r&2)&&b[f-4]===c*R&&!b[f-1]&&!b[f-2]&&!b[f-3]&&!this.attacked(f-1,-c))this.add(f,f-2)
                     }
                 }
             }

@@ -47,7 +47,6 @@ class Astra(Engine):
             f, t, p, _ = move
             if (f ^ 56, t ^ 56, p or '-') == (code & 63, code >> 6 & 63, '-nbrq'[code >> 12]):
                 san = to_san(board, turn, move, rights, ep, moves)
-                for candidate in legal_moves:
-                    if candidate.rstrip('+#') == san.rstrip('+#'):
-                        return {'san': candidate}
+                if san in legal_moves:
+                    return {'san': san}
         return {'san': legal_moves[0]}

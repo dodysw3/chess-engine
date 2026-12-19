@@ -10,10 +10,6 @@ public final class Test {
     };
 
     public static void main(String[] args) throws Exception {
-        if (args.length > 0 && args[0].equals("perft")) {   // perft positions assume the laws of chess
-            Board.CASTLE_KEEP = Board.CASTLE_KEEP_STD;
-            Board.STRICT_CASTLING = true;
-        }
         java.io.BufferedReader in = new java.io.BufferedReader(new java.io.InputStreamReader(System.in));
         String mode = args[0];
         java.io.PrintStream out = System.out;

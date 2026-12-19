@@ -287,12 +287,14 @@ impl Pos {
                     // castling
                     if white {
                         if self.castle & 1 != 0
+                            && self.board[7] == WR
                             && self.board[5] == EMPTY && self.board[6] == EMPTY
                             && !self.attacked(4, false) && !self.attacked(5, false) && !self.attacked(6, false)
                         {
                             ms.push(Move { from: 4, to: 6, promo: 0, flag: 2 });
                         }
                         if self.castle & 2 != 0
+                            && self.board[0] == WR
                             && self.board[3] == EMPTY && self.board[2] == EMPTY && self.board[1] == EMPTY
                             && !self.attacked(4, false) && !self.attacked(3, false) && !self.attacked(2, false)
                         {
@@ -300,12 +302,14 @@ impl Pos {
                         }
                     } else {
                         if self.castle & 4 != 0
+                            && self.board[63] == BR
                             && self.board[61] == EMPTY && self.board[62] == EMPTY
                             && !self.attacked(60, true) && !self.attacked(61, true) && !self.attacked(62, true)
                         {
                             ms.push(Move { from: 60, to: 62, promo: 0, flag: 2 });
                         }
                         if self.castle & 8 != 0
+                            && self.board[56] == BR
                             && self.board[59] == EMPTY && self.board[58] == EMPTY && self.board[57] == EMPTY
                             && !self.attacked(60, true) && !self.attacked(59, true) && !self.attacked(58, true)
                         {

@@ -238,17 +238,17 @@ function genMoves(out: number[], capturesOnly: boolean): void {
       if (!capturesOnly) {
         // castling
         if (us === WHITE) {
-          if ((castleRights & 1) && !board[61] && !board[62] &&
+          if ((castleRights & 1) && board[63] === (ROOK | WHITE << 3) && !board[61] && !board[62] &&
               !isAttacked(60, them) && !isAttacked(61, them) && !isAttacked(62, them))
             out.push(mv(60, 62, 0, 0, 1));
-          if ((castleRights & 2) && !board[59] && !board[58] && !board[57] &&
+          if ((castleRights & 2) && board[56] === (ROOK | WHITE << 3) && !board[59] && !board[58] && !board[57] &&
               !isAttacked(60, them) && !isAttacked(59, them) && !isAttacked(58, them))
             out.push(mv(60, 58, 0, 0, 2));
         } else {
-          if ((castleRights & 4) && !board[5] && !board[6] &&
+          if ((castleRights & 4) && board[7] === (ROOK | BLACK << 3) && !board[5] && !board[6] &&
               !isAttacked(4, them) && !isAttacked(5, them) && !isAttacked(6, them))
             out.push(mv(4, 6, 0, 0, 1));
-          if ((castleRights & 8) && !board[3] && !board[2] && !board[1] &&
+          if ((castleRights & 8) && board[0] === (ROOK | BLACK << 3) && !board[3] && !board[2] && !board[1] &&
               !isAttacked(4, them) && !isAttacked(3, them) && !isAttacked(2, them))
             out.push(mv(4, 2, 0, 0, 2));
         }

@@ -1,0 +1,2 @@
+#!/bin/sh
+exec java -Xmx768m -jar "$(dirname "$0")/app.jar" "$@"
