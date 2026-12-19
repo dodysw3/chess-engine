@@ -140,6 +140,7 @@ def _line_tables():
                 sqs.append(rr * 8 + ff)
                 rr += dr
                 ff += df
+            npos = len(sqs)                     # `a` plus the squares in +direction
             rr, ff = ra - dr, fa - df
             while 0 <= rr < 8 and 0 <= ff < 8:
                 sqs.append(rr * 8 + ff)
@@ -148,12 +149,11 @@ def _line_tables():
             full = 0
             for x in sqs:
                 full |= 1 << x
-            npos = len(sqs)                     # squares from `a` in +direction
             for idx, b in enumerate(sqs):
                 line[a][b] = full
                 mid = sqs[1:idx] if idx < npos else sqs[npos:idx]
                 for c in mid:
-                    between[a][c] |= 1 << c
+                    between[a][b] |= 1 << c
     return between, line
 
 
@@ -381,7 +381,7 @@ class Pos:
         self.bd = bd
         self.oc = [bb[0] | bb[1] | bb[2] | bb[3] | bb[4] | bb[5],
                    bb[6] | bb[7] | bb[8] | bb[9] | bb[10] | bb[11]]
-        self.side = WHITE if parts[1] == "w" else BLACK
+        self.side = WHITE if parts[1][0] == "w" else BLACK
         c = parts[2] if len(parts) > 2 else "-"
         cr = (1 if "K" in c else 0) | (2 if "Q" in c else 0) | \
              (4 if "k" in c else 0) | (8 if "q" in c else 0)
@@ -682,7 +682,11 @@ class Pos:
                 allow = LINE[ksq][i.bit_length() - 1] & mask
                 t = (i >> 8) & emp & allow if side == 0 else (i << 8) & emp & allow
                 self._q(mv, t & 0xFFFFFFFFFFFFFF00 if side == 0 else t & 0x00FFFFFFFFFFFFFF,
-                        8 if side == 0 else -8, base, ttm, k1, k2)
+                        8 if side == 0 else -8, base << 12, ttm, k1, k2)
+                if mode != 1:                 # double push along the pin file
+                    self._q(mv, ((t & RANK3) >> 8) & emp & allow if side == 0
+                            else ((t & RANK6) << 8) & emp & allow,
+                            16 if side == 0 else -16, base << 12, ttm, k1, k2, 1)
                 if side == 0:
                     self._c(mv, ((i & NFH) >> 7) & them & allow, 7, 0, bd, ttm)
                     self._c(mv, ((i & NFA) >> 9) & them & allow, 9, 0, bd, ttm)
@@ -690,7 +694,7 @@ class Pos:
                     self._c(mv, ((i & NFA) << 7) & them & allow, -7, 6 << 12, bd, ttm)
                     self._c(mv, ((i & NFH) << 9) & them & allow, -9, 6 << 12, bd, ttm)
                 if ep >= 0 and mode != 2 and PATT[side][ep] & i:
-                    self._ep(mv, i.bit_length() - 1, ep, base, 7 - base)
+                    self._ep(mv, i.bit_length() - 1, ep, base << 12, 7 - base)
         if side == 0:
             t = (p >> 8) & emp
             if mode != 2:
@@ -977,24 +981,23 @@ class Pos:
         kq = bb[ki].bit_length() - 1
         chk = self.attackers(kq, t)          # checkers (0 = not in check)
         in_chk = chk != 0
-        pin = 0
+        pin = 0                               # absolutely pinned own pieces
         mask = -1
-        if in_chk:
+        ti = t * 6
+        o = self.oc[0] | self.oc[1]
+        sn = (RTAB[kq][0] & (bb[ti + ROOK] | bb[ti + QUEEN])
+              | BTAB[kq][0] & (bb[ti + BISHOP] | bb[ti + QUEEN]))
+        while sn:
+            i = sn & -sn
+            sn ^= i
+            b = BETWEEN[kq][i.bit_length() - 1] & o
+            if b and not b & b - 1 and b & us_:
+                pin |= b
+        if in_chk:                           # a pinned piece may not capture the checker
             if chk & chk - 1:               # double check: king moves only
                 mask = 0
             else:
                 mask = chk | BETWEEN[kq][chk.bit_length() - 1]
-        else:                               # absolutely pinned own pieces
-            ti = t * 6
-            o = self.oc[0] | self.oc[1]
-            sn = (RTAB[kq][0] & (bb[ti + ROOK] | bb[ti + QUEEN])
-                  | BTAB[kq][0] & (bb[ti + BISHOP] | bb[ti + QUEEN]))
-            while sn:
-                i = sn & -sn
-                sn ^= i
-                b = BETWEEN[kq][i.bit_length() - 1] & o
-                if b and not b & b - 1 and b & us_:
-                    pin |= b
         self.set_reach(kq, pin, mask)
         pv = beta - alpha > 1
         if in_chk:
@@ -1049,6 +1052,7 @@ class Pos:
                     if sc >= beta:
                         return beta
         kill = self.kill[ply if ply < 127 else 127]
+        self.set_reach(kq, pin, mask)        # null-move search overwrote them
         moves = self.gen(0, ttm, kill[0], kill[1])
         moves.sort(reverse=True)
         legal = 0
