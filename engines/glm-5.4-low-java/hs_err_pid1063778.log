@@ -1,0 +1,1260 @@
+#
+# There is insufficient memory for the Java Runtime Environment to continue.
+# Native memory allocation (malloc) failed to allocate 176256 bytes. Error detail: Chunk::new
+# Possible reasons:
+#   The system is out of physical RAM or swap space
+#   This process has exceeded the maximum number of memory mappings (check below
+#     for `/proc/sys/vm/max_map_count` and `Total number of mappings`)
+#   This process is running with CompressedOops enabled, and the Java Heap may be blocking the growth of the native heap
+# Possible solutions:
+#   Reduce memory load on the system
+#   Increase physical memory or swap space
+#   Check if swap backing store is full
+#   Decrease Java heap size (-Xmx/-Xms)
+#   Decrease number of Java threads
+#   Decrease Java thread stack sizes (-Xss)
+#   Set larger code cache with -XX:ReservedCodeCacheSize=
+#   JVM is running with Unscaled Compressed Oops mode in which the Java heap is
+#     placed in the first 4GB address space. The Java Heap base address is the
+#     maximum limit for the native heap growth. Please use -XX:HeapBaseMinAddress
+#     to set the Java Heap base and to place the Java Heap above 4GB virtual address.
+# This output file may be truncated or incomplete.
+#
+#  Out of Memory Error (arena.cpp:168), pid=1063778, tid=1063799
+#
+# JRE version: OpenJDK Runtime Environment (21.0.13.1+2) (build 21.0.13.1+2-1-26.04.1-Ubuntu)
+# Java VM: OpenJDK 64-Bit Server VM (21.0.13.1+2-1-26.04.1-Ubuntu, mixed mode, sharing, tiered, compressed oops, compressed class ptrs, serial gc, linux-amd64)
+# Core dump will be written. Default location: Determined by the following: "/usr/share/apport/apport -p%p -s%s -c%c -d%d -P%P -u%u -g%g -F%F -- %E" (alternatively, falling back to /home/cangka/app/chess-engine/engines/glm-5.4-low-java/core.1063778)
+#
+
+---------------  S U M M A R Y ------------
+
+Command Line: -XX:SharedArchiveFile=/home/cangka/app/chess-engine/engines/glm-5.4-low-java/app.jsa -Xshare:auto -XX:+UseSerialGC -Xms64m -Xmx320m -Xss1m -XX:CompressedClassSpaceSize=48m -XX:MaxMetaspaceSize=96m -XX:ReservedCodeCacheSize=48m -XX:-UsePerfData -XX:+ExitOnOutOfMemoryError /home/cangka/app/chess-engine/engines/glm-5.4-low-java/app.jar
+
+Host: 13th Gen Intel(R) Core(TM) i5-13600KF, 20 cores, 62G, Ubuntu 26.04.1 LTS
+Time: Sat Dec 19 01:49:14 2026 WIB elapsed time: 0.083704 seconds (0d 0h 0m 0s)
+
+---------------  T H R E A D  ---------------
+
+Current thread (0x00007b13dc1cc010):  JavaThread "C2 CompilerThread2" daemon [_thread_in_native, id=1063799, stack(0x00007b13d0d87000,0x00007b13d0e87000) (1024K)]
+
+
+Current CompileTask:
+C2:83  224       4       Search::see (410 bytes)
+
+Stack: [0x00007b13d0d87000,0x00007b13d0e87000],  sp=0x00007b13d0e82160,  free space=1004k
+Native frames: (J=compiled Java code, j=interpreted, Vv=VM code, C=native code)
+V  [libjvm.so+0x10a2744]  (arena.cpp:168)
+V  [libjvm.so+0x10a3171]
+V  [libjvm.so+0x6d5f81]
+V  [libjvm.so+0x444ee7]
+V  [libjvm.so+0x445ad1]
+V  [libjvm.so+0x787067]
+V  [libjvm.so+0xc26cb5]
+V  [libjvm.so+0x68a1a0]
+V  [libjvm.so+0x688472]
+V  [libjvm.so+0x6895b8]
+V  [libjvm.so+0x5a47bd]
+V  [libjvm.so+0x68fe8d]
+V  [libjvm.so+0x693008]
+V  [libjvm.so+0x9615c3]
+V  [libjvm.so+0x1012500]
+V  [libjvm.so+0xd678f5]
+C  [libc.so.6+0xa3eda]
+
+---------------  P R O C E S S  ---------------
+
+Threads class SMR info:
+_java_thread_list=0x00007b13d0e8b010, length=15, elements={
+0x00007b13d8019fa0, 0x00007b13d8058470, 0x00007b13d80599c0, 0x00007b13d805b260,
+0x00007b13d805c880, 0x00007b13d805de00, 0x00007b13d805f670, 0x00007b13d8060d10,
+0x00007b13d80675c0, 0x00007b13d80693f0, 0x00007b13dc89e010, 0x00007b13dc78a010,
+0x00007b13dc5f1010, 0x00007b13dc1cc010, 0x00007b13d0f5c010
+}
+
+Java Threads: ( => current thread )
+  0x00007b13d8019fa0 JavaThread "main"                              [_thread_in_Java, id=1063782, stack(0x00007b13de900000,0x00007b13dea00000) (1024K)]
+  0x00007b13d8058470 JavaThread "Reference Handler"          daemon [_thread_blocked, id=1063785, stack(0x00007b13dd100000,0x00007b13dd200000) (1024K)]
+  0x00007b13d80599c0 JavaThread "Finalizer"                  daemon [_thread_blocked, id=1063786, stack(0x00007b13dd000000,0x00007b13dd100000) (1024K)]
+  0x00007b13d805b260 JavaThread "Signal Dispatcher"          daemon [_thread_blocked, id=1063787, stack(0x00007b13dcf00000,0x00007b13dd000000) (1024K)]
+  0x00007b13d805c880 JavaThread "Service Thread"             daemon [_thread_blocked, id=1063788, stack(0x00007b13dce00000,0x00007b13dcf00000) (1024K)]
+  0x00007b13d805de00 JavaThread "Monitor Deflation Thread"   daemon [_thread_blocked, id=1063789, stack(0x00007b13dcd00000,0x00007b13dce00000) (1024K)]
+  0x00007b13d805f670 JavaThread "C2 CompilerThread0"         daemon [_thread_in_native, id=1063790, stack(0x00007b13dcc00000,0x00007b13dcd00000) (1024K)]
+  0x00007b13d8060d10 JavaThread "C1 CompilerThread0"         daemon [_thread_blocked, id=1063791, stack(0x00007b13dcb00000,0x00007b13dcc00000) (1024K)]
+  0x00007b13d80675c0 JavaThread "Notification Thread"        daemon [_thread_blocked, id=1063792, stack(0x00007b13dca00000,0x00007b13dcb00000) (1024K)]
+  0x00007b13d80693f0 JavaThread "Common-Cleaner"             daemon [_thread_blocked, id=1063793, stack(0x00007b13dc900000,0x00007b13dca00000) (1024K)]
+  0x00007b13dc89e010 JavaThread "C1 CompilerThread1"         daemon [_thread_blocked, id=1063795, stack(0x00007b13dc790000,0x00007b13dc890000) (1024K)]
+  0x00007b13dc78a010 JavaThread "C1 CompilerThread2"         daemon [_thread_blocked, id=1063796, stack(0x00007b13dc67b000,0x00007b13dc77b000) (1024K)]
+  0x00007b13dc5f1010 JavaThread "C2 CompilerThread1"         daemon [_thread_in_native, id=1063797, stack(0x00007b13dc4e1000,0x00007b13dc5e1000) (1024K)]
+=>0x00007b13dc1cc010 JavaThread "C2 CompilerThread2"         daemon [_thread_in_native, id=1063799, stack(0x00007b13d0d87000,0x00007b13d0e87000) (1024K)]
+  0x00007b13d0f5c010 JavaThread "C2 CompilerThread3"         daemon [_thread_in_native, id=1063800, stack(0x00007b13d0b8d000,0x00007b13d0c8d000) (1024K)]
+Total: 15
+
+Other Threads:
+  0x00007b13d804d400 VMThread "VM Thread"                           [id=1063784, stack(0x00007b13dd877000,0x00007b13dd977000) (1024K)]
+  0x00007b13d803df60 WatcherThread "VM Periodic Task Thread"        [id=1063783, stack(0x00007b13dd978000,0x00007b13dda78000) (1024K)]
+Total: 2
+
+Threads with active compile tasks:
+C2 CompilerThread0  84  223 %     4       Eval::(null) @ 118 (902 bytes)
+C2 CompilerThread1  84  216       4       Board::(null) (1677 bytes)
+C2 CompilerThread2  84  224       4       Search::(null) (410 bytes)
+C2 CompilerThread3  84  226       4       Search::(null) (1373 bytes)
+Total: 4
+
+VM state: not at safepoint (normal execution)
+
+VM Mutex/Monitor currently owned by a thread: None
+
+Heap address: 0x00000000ec000000, size: 320 MB, Compressed Oops mode: 32-bit
+
+CDS archive(s) mapped at: [0x00007b13d1000000-0x00007b13d1b46000-0x00007b13d1c3d000), size 12832768, SharedBaseAddress: 0x00007b13d1000000, ArchiveRelocationMode: 1.
+Compressed class space mapped at: 0x00007b13d2000000-0x00007b13d5000000, reserved size: 50331648
+Narrow klass base: 0x00007b13d1000000, Narrow klass shift: 0, Narrow klass range: 0x100000000
+
+GC Precious Log:
+ CardTable entry size: 512
+ CPUs: 20 total, 20 available
+ Memory: 64126M
+ Large Page Support: Disabled
+ NUMA Support: Disabled
+ Compressed Oops: Enabled (32-bit)
+ Heap Min Capacity: 64M
+ Heap Initial Capacity: 64M
+ Heap Max Capacity: 320M
+ Pre-touch: Disabled
+
+Heap:
+ def new generation   total 19648K, used 5716K [0x00000000ec000000, 0x00000000ed550000, 0x00000000f2aa0000)
+  eden space 17472K,  20% used [0x00000000ec000000, 0x00000000ec375010, 0x00000000ed110000)
+  from space 2176K, 100% used [0x00000000ed330000, 0x00000000ed550000, 0x00000000ed550000)
+  to   space 2176K,   0% used [0x00000000ed110000, 0x00000000ed110000, 0x00000000ed330000)
+ tenured generation   total 43712K, used 14263K [0x00000000f2aa0000, 0x00000000f5550000, 0x0000000100000000)
+   the space 43712K,  32% used [0x00000000f2aa0000, 0x00000000f388dd30, 0x00000000f388de00, 0x00000000f5550000)
+ Metaspace       used 331K, committed 512K, reserved 114688K
+  class space    used 13K, committed 128K, reserved 49152K
+
+Card table byte_map: [0x00007b13de85f000,0x00007b13de900000] _byte_map_base: 0x00007b13de0ff000
+
+Polling page: 0x00007b13e071f000
+
+Metaspace:
+
+Usage:
+  Non-class:    318,50 KB used.
+      Class:     13,32 KB used.
+       Both:    331,82 KB used.
+
+Virtual space:
+  Non-class space:       64,00 MB reserved,     384,00 KB ( <1%) committed,  1 nodes.
+      Class space:       48,00 MB reserved,     128,00 KB ( <1%) committed,  1 nodes.
+             Both:      112,00 MB reserved,     512,00 KB ( <1%) committed. 
+
+Chunk freelists:
+   Non-Class:  11,95 MB
+       Class:  15,75 MB
+        Both:  27,70 MB
+
+MaxMetaspaceSize: 96,00 MB
+CompressedClassSpaceSize: 48,00 MB
+Initial GC threshold: 21,00 MB
+Current GC threshold: 21,00 MB
+CDS: on
+ - commit_granule_bytes: 65536.
+ - commit_granule_words: 8192.
+ - virtual_space_node_default_size: 8388608.
+ - enlarge_chunks_in_place: 1.
+ - use_allocation_guard: 0.
+
+
+Internal statistics:
+
+num_allocs_failed_limit: 0.
+num_arena_births: 8.
+num_arena_deaths: 0.
+num_vsnodes_births: 2.
+num_vsnodes_deaths: 0.
+num_space_committed: 8.
+num_space_uncommitted: 0.
+num_chunks_returned_to_freelist: 0.
+num_chunks_taken_from_freelist: 11.
+num_chunk_merges: 0.
+num_chunk_splits: 9.
+num_chunks_enlarged: 6.
+num_inconsistent_stats: 0.
+
+CodeCache: size=49152Kb used=2705Kb max_used=2721Kb free=46446Kb
+ bounds [0x00007b13d5000000, 0x00007b13d52b0000, 0x00007b13d8000000]
+ total_blobs=634, nmethods=216, adapters=324, full_count=0
+Compilation: enabled, stopped_count=0, restarted_count=0
+
+Compilation events (20 events):
+Event: 0,065 Thread 0x00007b13dc78a010  209       3       Search::see (410 bytes)
+Event: 0,065 Thread 0x00007b13dc89e010  210       3       Board::rediscovered (80 bytes)
+Event: 0,065 Thread 0x00007b13d805f670  211 %     4       Eval::evaluate @ 310 (902 bytes)
+Event: 0,065 Thread 0x00007b13dc89e010 nmethod 210 0x00007b13d528d910 code [0x00007b13d528dac0, 0x00007b13d528dcf0]
+Event: 0,065 Thread 0x00007b13dc5f1010  212       4       Search::pick (127 bytes)
+Event: 0,066 Thread 0x00007b13dc78a010 nmethod 209 0x00007b13d5296010 code [0x00007b13d5296280, 0x00007b13d5296f48]
+Event: 0,066 Thread 0x00007b13dc89e010  213       3       Search::ttStore (158 bytes)
+Event: 0,066 Thread 0x00007b13dc89e010 nmethod 213 0x00007b13d529bf10 code [0x00007b13d529c100, 0x00007b13d529c590]
+Event: 0,067 Thread 0x00007b13dc78a010  215       3       Search::updateCutoffs (160 bytes)
+Event: 0,067 Thread 0x00007b13dc78a010 nmethod 215 0x00007b13d529b390 code [0x00007b13d529b580, 0x00007b13d529bb00]
+Event: 0,068 Thread 0x00007b13dc5f1010 nmethod 212 0x00007b13d5299290 code [0x00007b13d5299420, 0x00007b13d5299728]
+Event: 0,068 Thread 0x00007b13dc5f1010  216       4       Board::genMoves (1677 bytes)
+Event: 0,073 Thread 0x00007b13d805f670 nmethod 211% 0x00007b13d52a3b90 code [0x00007b13d52a3d80, 0x00007b13d52a4c10]
+Event: 0,074 Thread 0x00007b13d805f670  223 %     4       Eval::evaluate @ 118 (902 bytes)
+Event: 0,074 Thread 0x00007b13dc1cc010  218       4       Eval::shield (156 bytes)
+Event: 0,076 Thread 0x00007b13dc1cc010 nmethod 218 0x00007b13d52a3590 code [0x00007b13d52a3720, 0x00007b13d52a3960]
+Event: 0,076 Thread 0x00007b13dc1cc010  219       4       Search::scoreMoves (348 bytes)
+Event: 0,080 Thread 0x00007b13dc1cc010 nmethod 219 0x00007b13d52a7d10 code [0x00007b13d52a7f00, 0x00007b13d52a8858]
+Event: 0,081 Thread 0x00007b13dc1cc010  224       4       Search::see (410 bytes)
+Event: 0,081 Thread 0x00007b13d0f5c010  226       4       Search::ab (1373 bytes)
+
+GC Heap History (2 events):
+Event: 0,037 GC heap before
+{Heap before GC invocations=0 (full 0):
+ def new generation   total 19648K, used 17456K [0x00000000ec000000, 0x00000000ed550000, 0x00000000f2aa0000)
+  eden space 17472K,  99% used [0x00000000ec000000, 0x00000000ed10c3a0, 0x00000000ed110000)
+  from space 2176K,   0% used [0x00000000ed110000, 0x00000000ed110000, 0x00000000ed330000)
+  to   space 2176K,   0% used [0x00000000ed330000, 0x00000000ed330000, 0x00000000ed550000)
+ tenured generation   total 43712K, used 846K [0x00000000f2aa0000, 0x00000000f5550000, 0x0000000100000000)
+   the space 43712K,   1% used [0x00000000f2aa0000, 0x00000000f2b73a90, 0x00000000f2b73c00, 0x00000000f5550000)
+ Metaspace       used 287K, committed 512K, reserved 114688K
+  class space    used 13K, committed 128K, reserved 49152K
+}
+Event: 0,046 GC heap after
+{Heap after GC invocations=1 (full 0):
+ def new generation   total 19648K, used 2176K [0x00000000ec000000, 0x00000000ed550000, 0x00000000f2aa0000)
+  eden space 17472K,   0% used [0x00000000ec000000, 0x00000000ec000000, 0x00000000ed110000)
+  from space 2176K, 100% used [0x00000000ed330000, 0x00000000ed550000, 0x00000000ed550000)
+  to   space 2176K,   0% used [0x00000000ed110000, 0x00000000ed110000, 0x00000000ed330000)
+ tenured generation   total 43712K, used 14263K [0x00000000f2aa0000, 0x00000000f5550000, 0x0000000100000000)
+   the space 43712K,  32% used [0x00000000f2aa0000, 0x00000000f388dd30, 0x00000000f388de00, 0x00000000f5550000)
+ Metaspace       used 287K, committed 512K, reserved 114688K
+  class space    used 13K, committed 128K, reserved 49152K
+}
+
+Dll operation events (12 events):
+Event: 0,001 Attempting to load shared library /home/cangka/app/chess-engine/engines/glm-5.4-low-java/runtime/lib/libjava.so
+Event: 0,001 Loaded shared library /home/cangka/app/chess-engine/engines/glm-5.4-low-java/runtime/lib/libjava.so
+Event: 0,012 Attempting to load shared library /home/cangka/app/chess-engine/engines/glm-5.4-low-java/runtime/lib/libnio.so
+Event: 0,012 Loaded shared library /home/cangka/app/chess-engine/engines/glm-5.4-low-java/runtime/lib/libnio.so
+Event: 0,013 Attempting to load shared library /home/cangka/app/chess-engine/engines/glm-5.4-low-java/runtime/lib/libzip.so
+Event: 0,014 Loaded shared library /home/cangka/app/chess-engine/engines/glm-5.4-low-java/runtime/lib/libzip.so
+Event: 0,018 Attempting to load shared library /home/cangka/app/chess-engine/engines/glm-5.4-low-java/runtime/lib/libmanagement.so
+Event: 0,018 Loaded shared library /home/cangka/app/chess-engine/engines/glm-5.4-low-java/runtime/lib/libmanagement.so
+Event: 0,020 Attempting to load shared library /home/cangka/app/chess-engine/engines/glm-5.4-low-java/runtime/lib/libmanagement_ext.so
+Event: 0,020 Loaded shared library /home/cangka/app/chess-engine/engines/glm-5.4-low-java/runtime/lib/libmanagement_ext.so
+Event: 0,025 Attempting to load shared library /home/cangka/app/chess-engine/engines/glm-5.4-low-java/runtime/lib/libnet.so
+Event: 0,025 Loaded shared library /home/cangka/app/chess-engine/engines/glm-5.4-low-java/runtime/lib/libnet.so
+
+Deoptimization events (8 events):
+Event: 0,075 Thread 0x00007b13d8019fa0 DEOPT PACKING pc=0x00007b13d52871c8 sp=0x00007b13de9fe100
+Event: 0,075 Thread 0x00007b13d8019fa0 DEOPT UNPACKING pc=0x00007b13d5053b2f sp=0x00007b13de9fd650 mode 0
+Event: 0,077 Thread 0x00007b13d8019fa0 DEOPT PACKING pc=0x00007b13d52871c8 sp=0x00007b13de9fe040
+Event: 0,077 Thread 0x00007b13d8019fa0 DEOPT UNPACKING pc=0x00007b13d5053b2f sp=0x00007b13de9fd590 mode 0
+Event: 0,082 Thread 0x00007b13d8019fa0 DEOPT PACKING pc=0x00007b13d52871c8 sp=0x00007b13de9fe100
+Event: 0,082 Thread 0x00007b13d8019fa0 DEOPT UNPACKING pc=0x00007b13d5053b2f sp=0x00007b13de9fd650 mode 0
+Event: 0,082 Thread 0x00007b13d8019fa0 DEOPT PACKING pc=0x00007b13d52871c8 sp=0x00007b13de9fdbc0
+Event: 0,082 Thread 0x00007b13d8019fa0 DEOPT UNPACKING pc=0x00007b13d5053b2f sp=0x00007b13de9fd110 mode 0
+
+Classes loaded (2 events):
+Event: 0,011 Loading class jdk/internal/vm/PostVMInitHook
+Event: 0,011 Loading class jdk/internal/vm/PostVMInitHook done
+
+Classes unloaded (0 events):
+No events
+
+Classes redefined (0 events):
+No events
+
+Internal exceptions (0 events):
+No events
+
+ZGC Phase Switch (0 events):
+No events
+
+VM Operations (2 events):
+Event: 0,037 Executing safepoint VM operation: GenCollectForAllocation (Allocation Failure)
+Event: 0,046 Executing safepoint VM operation: GenCollectForAllocation (Allocation Failure) done
+
+Memory protections (15 events):
+Event: 0,001 Protecting memory [0x00007b13de900000,0x00007b13de904000] with protection modes 0
+Event: 0,009 Protecting memory [0x00007b13dd100000,0x00007b13dd104000] with protection modes 0
+Event: 0,009 Protecting memory [0x00007b13dd000000,0x00007b13dd004000] with protection modes 0
+Event: 0,009 Protecting memory [0x00007b13dcf00000,0x00007b13dcf04000] with protection modes 0
+Event: 0,009 Protecting memory [0x00007b13dce00000,0x00007b13dce04000] with protection modes 0
+Event: 0,009 Protecting memory [0x00007b13dcd00000,0x00007b13dcd04000] with protection modes 0
+Event: 0,009 Protecting memory [0x00007b13dcc00000,0x00007b13dcc04000] with protection modes 0
+Event: 0,010 Protecting memory [0x00007b13dcb00000,0x00007b13dcb04000] with protection modes 0
+Event: 0,011 Protecting memory [0x00007b13dca00000,0x00007b13dca04000] with protection modes 0
+Event: 0,011 Protecting memory [0x00007b13dc900000,0x00007b13dc904000] with protection modes 0
+Event: 0,023 Protecting memory [0x00007b13dc790000,0x00007b13dc794000] with protection modes 0
+Event: 0,023 Protecting memory [0x00007b13dc67b000,0x00007b13dc67f000] with protection modes 0
+Event: 0,029 Protecting memory [0x00007b13dc4e1000,0x00007b13dc4e5000] with protection modes 0
+Event: 0,073 Protecting memory [0x00007b13d0d87000,0x00007b13d0d8b000] with protection modes 0
+Event: 0,081 Protecting memory [0x00007b13d0b8d000,0x00007b13d0b91000] with protection modes 0
+
+Nmethod flushes (0 events):
+No events
+
+Events (15 events):
+Event: 0,006 Thread 0x00007b13d8019fa0 Thread added: 0x00007b13d8019fa0
+Event: 0,009 Thread 0x00007b13d8019fa0 Thread added: 0x00007b13d8058470
+Event: 0,009 Thread 0x00007b13d8019fa0 Thread added: 0x00007b13d80599c0
+Event: 0,009 Thread 0x00007b13d8019fa0 Thread added: 0x00007b13d805b260
+Event: 0,009 Thread 0x00007b13d8019fa0 Thread added: 0x00007b13d805c880
+Event: 0,009 Thread 0x00007b13d8019fa0 Thread added: 0x00007b13d805de00
+Event: 0,009 Thread 0x00007b13d8019fa0 Thread added: 0x00007b13d805f670
+Event: 0,010 Thread 0x00007b13d8019fa0 Thread added: 0x00007b13d8060d10
+Event: 0,011 Thread 0x00007b13d8019fa0 Thread added: 0x00007b13d80675c0
+Event: 0,011 Thread 0x00007b13d8019fa0 Thread added: 0x00007b13d80693f0
+Event: 0,023 Thread 0x00007b13d8060d10 Thread added: 0x00007b13dc89e010
+Event: 0,023 Thread 0x00007b13d8060d10 Thread added: 0x00007b13dc78a010
+Event: 0,029 Thread 0x00007b13d805f670 Thread added: 0x00007b13dc5f1010
+Event: 0,073 Thread 0x00007b13d805f670 Thread added: 0x00007b13dc1cc010
+Event: 0,081 Thread 0x00007b13dc1cc010 Thread added: 0x00007b13d0f5c010
+
+
+Dynamic libraries:
+ec000000-ed550000 rw-p 00000000 00:00 0 
+ed550000-f2aa0000 ---p 00000000 00:00 0 
+f2aa0000-f5550000 rw-p 00000000 00:00 0 
+f5550000-100000000 ---p 00000000 00:00 0 
+5abd57974000-5abd57975000 r--p 00000000 103:02 14031828                  /home/cangka/app/chess-engine/engines/glm-5.4-low-java/runtime/bin/java
+5abd57975000-5abd57976000 r-xp 00001000 103:02 14031828                  /home/cangka/app/chess-engine/engines/glm-5.4-low-java/runtime/bin/java
+5abd57976000-5abd57977000 r--p 00002000 103:02 14031828                  /home/cangka/app/chess-engine/engines/glm-5.4-low-java/runtime/bin/java
+5abd57977000-5abd57978000 r--p 00002000 103:02 14031828                  /home/cangka/app/chess-engine/engines/glm-5.4-low-java/runtime/bin/java
+5abd57978000-5abd57979000 rw-p 00003000 103:02 14031828                  /home/cangka/app/chess-engine/engines/glm-5.4-low-java/runtime/bin/java
+5abd5ccbe000-5abd5cd0a000 rw-p 00000000 00:00 0                          [heap]
+7b13b4000000-7b13b4021000 rw-p 00000000 00:00 0 
+7b13b4021000-7b13b8000000 ---p 00000000 00:00 0 
+7b13b8000000-7b13b8021000 rw-p 00000000 00:00 0 
+7b13b8021000-7b13bc000000 ---p 00000000 00:00 0 
+7b13bc000000-7b13bc021000 rw-p 00000000 00:00 0 
+7b13bc021000-7b13c0000000 ---p 00000000 00:00 0 
+7b13c0000000-7b13c0021000 rw-p 00000000 00:00 0 
+7b13c0021000-7b13c4000000 ---p 00000000 00:00 0 
+7b13c4000000-7b13c4021000 rw-p 00000000 00:00 0 
+7b13c4021000-7b13c8000000 ---p 00000000 00:00 0 
+7b13c8000000-7b13c8050000 rw-p 00000000 00:00 0 
+7b13c8050000-7b13c8400000 ---p 00000000 00:00 0 
+7b13c8400000-7b13c8410000 rw-p 00000000 00:00 0 
+7b13c8410000-7b13cc000000 ---p 00000000 00:00 0 
+7b13cc000000-7b13cc021000 rw-p 00000000 00:00 0 
+7b13cc021000-7b13d0000000 ---p 00000000 00:00 0 
+7b13d0796000-7b13d0834000 rw-p 00000000 00:00 0 
+7b13d0846000-7b13d087f000 rw-p 00000000 00:00 0 
+7b13d0890000-7b13d08a8000 rw-p 00000000 00:00 0 
+7b13d08b6000-7b13d08ca000 rw-p 00000000 00:00 0 
+7b13d08ce000-7b13d08ea000 rw-p 00000000 00:00 0 
+7b13d08f3000-7b13d0903000 rw-p 00000000 00:00 0 
+7b13d0909000-7b13d0b0e000 rw-p 00000000 00:00 0 
+7b13d0b13000-7b13d0b8d000 rw-p 00000000 00:00 0 
+7b13d0b8d000-7b13d0b91000 ---p 00000000 00:00 0 
+7b13d0b91000-7b13d0c8d000 rw-p 00000000 00:00 0 
+7b13d0c8d000-7b13d0cbd000 rw-p 00000000 00:00 0 
+7b13d0cbe000-7b13d0cce000 rw-p 00000000 00:00 0 
+7b13d0cd0000-7b13d0d08000 rw-p 00000000 00:00 0 
+7b13d0d0c000-7b13d0d87000 rw-p 00000000 00:00 0 
+7b13d0d87000-7b13d0d8b000 ---p 00000000 00:00 0 
+7b13d0d8b000-7b13d0e87000 rw-p 00000000 00:00 0 
+7b13d0e87000-7b13d1000000 rw-p 00000000 00:00 0 
+7b13d1000000-7b13d1b46000 rw-p 00001000 103:02 14031895                  /home/cangka/app/chess-engine/engines/glm-5.4-low-java/runtime/lib/server/classes.jsa
+7b13d1b46000-7b13d1c3d000 rw-p 00001000 103:02 14031896                  /home/cangka/app/chess-engine/engines/glm-5.4-low-java/app.jsa
+7b13d1c3d000-7b13d2000000 ---p 00000000 00:00 0 
+7b13d2000000-7b13d2010000 rw-p 00000000 00:00 0 
+7b13d2010000-7b13d2040000 ---p 00000000 00:00 0 
+7b13d2040000-7b13d2050000 rw-p 00000000 00:00 0 
+7b13d2050000-7b13d5000000 ---p 00000000 00:00 0 
+7b13d5000000-7b13d52b0000 rwxp 00000000 00:00 0 
+7b13d52b0000-7b13d8000000 ---p 00000000 00:00 0 
+7b13d8000000-7b13d80c5000 rw-p 00000000 00:00 0 
+7b13d80c5000-7b13dc000000 ---p 00000000 00:00 0 
+7b13dc000000-7b13dc4e1000 rw-p 00000000 00:00 0 
+7b13dc4e1000-7b13dc4e5000 ---p 00000000 00:00 0 
+7b13dc4e5000-7b13dc5e1000 rw-p 00000000 00:00 0 
+7b13dc5e1000-7b13dc67b000 rw-p 00000000 00:00 0 
+7b13dc67b000-7b13dc67f000 ---p 00000000 00:00 0 
+7b13dc67f000-7b13dc77b000 rw-p 00000000 00:00 0 
+7b13dc77b000-7b13dc790000 rw-p 00000000 00:00 0 
+7b13dc790000-7b13dc794000 ---p 00000000 00:00 0 
+7b13dc794000-7b13dc890000 rw-p 00000000 00:00 0 
+7b13dc890000-7b13dc900000 rw-p 00000000 00:00 0 
+7b13dc900000-7b13dc904000 ---p 00000000 00:00 0 
+7b13dc904000-7b13dca00000 rw-p 00000000 00:00 0 
+7b13dca00000-7b13dca04000 ---p 00000000 00:00 0 
+7b13dca04000-7b13dcb00000 rw-p 00000000 00:00 0 
+7b13dcb00000-7b13dcb04000 ---p 00000000 00:00 0 
+7b13dcb04000-7b13dcc00000 rw-p 00000000 00:00 0 
+7b13dcc00000-7b13dcc04000 ---p 00000000 00:00 0 
+7b13dcc04000-7b13dcd00000 rw-p 00000000 00:00 0 
+7b13dcd00000-7b13dcd04000 ---p 00000000 00:00 0 
+7b13dcd04000-7b13dce00000 rw-p 00000000 00:00 0 
+7b13dce00000-7b13dce04000 ---p 00000000 00:00 0 
+7b13dce04000-7b13dcf00000 rw-p 00000000 00:00 0 
+7b13dcf00000-7b13dcf04000 ---p 00000000 00:00 0 
+7b13dcf04000-7b13dd000000 rw-p 00000000 00:00 0 
+7b13dd000000-7b13dd004000 ---p 00000000 00:00 0 
+7b13dd004000-7b13dd100000 rw-p 00000000 00:00 0 
+7b13dd100000-7b13dd104000 ---p 00000000 00:00 0 
+7b13dd104000-7b13dd200000 rw-p 00000000 00:00 0 
+7b13dd200000-7b13dd778000 r--p 00000000 103:02 36839787                  /usr/lib/locale/locale-archive
+7b13dd778000-7b13dd782000 rw-p 00000000 00:00 0 
+7b13dd782000-7b13dd784000 r--p 00000000 103:02 14031870                  /home/cangka/app/chess-engine/engines/glm-5.4-low-java/runtime/lib/libmanagement_ext.so
+7b13dd784000-7b13dd787000 r-xp 00002000 103:02 14031870                  /home/cangka/app/chess-engine/engines/glm-5.4-low-java/runtime/lib/libmanagement_ext.so
+7b13dd787000-7b13dd789000 r--p 00005000 103:02 14031870                  /home/cangka/app/chess-engine/engines/glm-5.4-low-java/runtime/lib/libmanagement_ext.so
+7b13dd789000-7b13dd78a000 r--p 00006000 103:02 14031870                  /home/cangka/app/chess-engine/engines/glm-5.4-low-java/runtime/lib/libmanagement_ext.so
+7b13dd78a000-7b13dd78b000 rw-p 00007000 103:02 14031870                  /home/cangka/app/chess-engine/engines/glm-5.4-low-java/runtime/lib/libmanagement_ext.so
+7b13dd78b000-7b13dd79e000 rw-p 00000000 00:00 0 
+7b13dd79e000-7b13dd7a0000 r--p 00000000 103:02 14031869                  /home/cangka/app/chess-engine/engines/glm-5.4-low-java/runtime/lib/libmanagement.so
+7b13dd7a0000-7b13dd7a1000 r-xp 00002000 103:02 14031869                  /home/cangka/app/chess-engine/engines/glm-5.4-low-java/runtime/lib/libmanagement.so
+7b13dd7a1000-7b13dd7a2000 r--p 00003000 103:02 14031869                  /home/cangka/app/chess-engine/engines/glm-5.4-low-java/runtime/lib/libmanagement.so
+7b13dd7a2000-7b13dd7a3000 r--p 00003000 103:02 14031869                  /home/cangka/app/chess-engine/engines/glm-5.4-low-java/runtime/lib/libmanagement.so
+7b13dd7a3000-7b13dd7a4000 rw-p 00004000 103:02 14031869                  /home/cangka/app/chess-engine/engines/glm-5.4-low-java/runtime/lib/libmanagement.so
+7b13dd7a4000-7b13dd7c7000 rw-p 00000000 00:00 0 
+7b13dd7c7000-7b13dd7c9000 r--p 00000000 103:02 14031859                  /home/cangka/app/chess-engine/engines/glm-5.4-low-java/runtime/lib/libzip.so
+7b13dd7c9000-7b13dd7ce000 r-xp 00002000 103:02 14031859                  /home/cangka/app/chess-engine/engines/glm-5.4-low-java/runtime/lib/libzip.so
+7b13dd7ce000-7b13dd7d0000 r--p 00007000 103:02 14031859                  /home/cangka/app/chess-engine/engines/glm-5.4-low-java/runtime/lib/libzip.so
+7b13dd7d0000-7b13dd7d1000 r--p 00008000 103:02 14031859                  /home/cangka/app/chess-engine/engines/glm-5.4-low-java/runtime/lib/libzip.so
+7b13dd7d1000-7b13dd7d2000 rw-p 00009000 103:02 14031859                  /home/cangka/app/chess-engine/engines/glm-5.4-low-java/runtime/lib/libzip.so
+7b13dd7d2000-7b13dd7ec000 rw-p 00000000 00:00 0 
+7b13dd7ec000-7b13dd7ef000 r--p 00000000 103:02 14031855                  /home/cangka/app/chess-engine/engines/glm-5.4-low-java/runtime/lib/libnet.so
+7b13dd7ef000-7b13dd7f7000 r-xp 00003000 103:02 14031855                  /home/cangka/app/chess-engine/engines/glm-5.4-low-java/runtime/lib/libnet.so
+7b13dd7f7000-7b13dd7f9000 r--p 0000b000 103:02 14031855                  /home/cangka/app/chess-engine/engines/glm-5.4-low-java/runtime/lib/libnet.so
+7b13dd7f9000-7b13dd7fa000 r--p 0000c000 103:02 14031855                  /home/cangka/app/chess-engine/engines/glm-5.4-low-java/runtime/lib/libnet.so
+7b13dd7fa000-7b13dd7fb000 rw-p 0000d000 103:02 14031855                  /home/cangka/app/chess-engine/engines/glm-5.4-low-java/runtime/lib/libnet.so
+7b13dd7fb000-7b13dd802000 r--p 00000000 103:02 14031856                  /home/cangka/app/chess-engine/engines/glm-5.4-low-java/runtime/lib/libnio.so
+7b13dd802000-7b13dd80b000 r-xp 00007000 103:02 14031856                  /home/cangka/app/chess-engine/engines/glm-5.4-low-java/runtime/lib/libnio.so
+7b13dd80b000-7b13dd80f000 r--p 00010000 103:02 14031856                  /home/cangka/app/chess-engine/engines/glm-5.4-low-java/runtime/lib/libnio.so
+7b13dd80f000-7b13dd810000 r--p 00014000 103:02 14031856                  /home/cangka/app/chess-engine/engines/glm-5.4-low-java/runtime/lib/libnio.so
+7b13dd810000-7b13dd811000 rw-p 00015000 103:02 14031856                  /home/cangka/app/chess-engine/engines/glm-5.4-low-java/runtime/lib/libnio.so
+7b13dd811000-7b13dd876000 rw-p 00000000 00:00 0 
+7b13dd876000-7b13dda78000 rw-p 00000000 00:00 0 
+7b13dda78000-7b13ddbab000 rw-p 00000000 00:00 0 
+7b13ddbab000-7b13ddc00000 ---p 00000000 00:00 0 
+7b13ddc00000-7b13de823000 r--s 00000000 103:02 14031826                  /home/cangka/app/chess-engine/engines/glm-5.4-low-java/runtime/lib/modules
+7b13de823000-7b13de86a000 rw-p 00000000 00:00 0 
+7b13de86a000-7b13de894000 ---p 00000000 00:00 0 
+7b13de894000-7b13de8aa000 rw-p 00000000 00:00 0 
+7b13de8aa000-7b13de900000 ---p 00000000 00:00 0 
+7b13de900000-7b13de904000 ---p 00000000 00:00 0 
+7b13de904000-7b13dea00000 rw-p 00000000 00:00 0 
+7b13dea00000-7b13deaa3000 r--p 00000000 103:02 36831910                  /usr/lib/x86_64-linux-gnu/libstdc++.so.6.0.35
+7b13deaa3000-7b13debfe000 r-xp 000a3000 103:02 36831910                  /usr/lib/x86_64-linux-gnu/libstdc++.so.6.0.35
+7b13debfe000-7b13dec8a000 r--p 001fe000 103:02 36831910                  /usr/lib/x86_64-linux-gnu/libstdc++.so.6.0.35
+7b13dec8a000-7b13dec99000 r--p 0028a000 103:02 36831910                  /usr/lib/x86_64-linux-gnu/libstdc++.so.6.0.35
+7b13dec99000-7b13dec9c000 rw-p 00299000 103:02 36831910                  /usr/lib/x86_64-linux-gnu/libstdc++.so.6.0.35
+7b13dec9c000-7b13deca1000 rw-p 00000000 00:00 0 
+7b13deca1000-7b13decda000 rw-p 00000000 00:00 0 
+7b13decda000-7b13decec000 r--p 00000000 103:02 36844543                  /usr/lib/x86_64-linux-gnu/libm.so.6
+7b13decec000-7b13ded8c000 r-xp 00012000 103:02 36844543                  /usr/lib/x86_64-linux-gnu/libm.so.6
+7b13ded8c000-7b13dedfe000 r--p 000b2000 103:02 36844543                  /usr/lib/x86_64-linux-gnu/libm.so.6
+7b13dedfe000-7b13dedff000 r--p 00123000 103:02 36844543                  /usr/lib/x86_64-linux-gnu/libm.so.6
+7b13dedff000-7b13dee00000 rw-p 00124000 103:02 36844543                  /usr/lib/x86_64-linux-gnu/libm.so.6
+7b13dee00000-7b13df0aa000 r--p 00000000 103:02 14031867                  /home/cangka/app/chess-engine/engines/glm-5.4-low-java/runtime/lib/server/libjvm.so
+7b13df0aa000-7b13dffa9000 r-xp 002aa000 103:02 14031867                  /home/cangka/app/chess-engine/engines/glm-5.4-low-java/runtime/lib/server/libjvm.so
+7b13dffa9000-7b13e0280000 r--p 011a9000 103:02 14031867                  /home/cangka/app/chess-engine/engines/glm-5.4-low-java/runtime/lib/server/libjvm.so
+7b13e0280000-7b13e0356000 r--p 0147f000 103:02 14031867                  /home/cangka/app/chess-engine/engines/glm-5.4-low-java/runtime/lib/server/libjvm.so
+7b13e0356000-7b13e0386000 rw-p 01555000 103:02 14031867                  /home/cangka/app/chess-engine/engines/glm-5.4-low-java/runtime/lib/server/libjvm.so
+7b13e0386000-7b13e03ee000 rw-p 00000000 00:00 0 
+7b13e03ee000-7b13e0400000 rw-p 00000000 00:00 0 
+7b13e0400000-7b13e0428000 r--p 00000000 103:02 36844540                  /usr/lib/x86_64-linux-gnu/libc.so.6
+7b13e0428000-7b13e05c0000 r-xp 00028000 103:02 36844540                  /usr/lib/x86_64-linux-gnu/libc.so.6
+7b13e05c0000-7b13e060e000 r--p 001c0000 103:02 36844540                  /usr/lib/x86_64-linux-gnu/libc.so.6
+7b13e060e000-7b13e0612000 r--p 0020e000 103:02 36844540                  /usr/lib/x86_64-linux-gnu/libc.so.6
+7b13e0612000-7b13e0614000 rw-p 00212000 103:02 36844540                  /usr/lib/x86_64-linux-gnu/libc.so.6
+7b13e0614000-7b13e0622000 rw-p 00000000 00:00 0 
+7b13e0622000-7b13e0628000 rw-p 00000000 00:00 0 
+7b13e0628000-7b13e0682000 ---p 00000000 00:00 0 
+7b13e0682000-7b13e068f000 r--p 00000000 103:02 14031851                  /home/cangka/app/chess-engine/engines/glm-5.4-low-java/runtime/lib/libjava.so
+7b13e068f000-7b13e069e000 r-xp 0000d000 103:02 14031851                  /home/cangka/app/chess-engine/engines/glm-5.4-low-java/runtime/lib/libjava.so
+7b13e069e000-7b13e06a3000 r--p 0001c000 103:02 14031851                  /home/cangka/app/chess-engine/engines/glm-5.4-low-java/runtime/lib/libjava.so
+7b13e06a3000-7b13e06a4000 r--p 00021000 103:02 14031851                  /home/cangka/app/chess-engine/engines/glm-5.4-low-java/runtime/lib/libjava.so
+7b13e06a4000-7b13e06a5000 rw-p 00022000 103:02 14031851                  /home/cangka/app/chess-engine/engines/glm-5.4-low-java/runtime/lib/libjava.so
+7b13e06a5000-7b13e06a6000 rw-p 00000000 00:00 0 
+7b13e06a6000-7b13e06aa000 r--p 00000000 103:02 36833435                  /usr/lib/x86_64-linux-gnu/libgcc_s.so.1
+7b13e06aa000-7b13e06ce000 r-xp 00004000 103:02 36833435                  /usr/lib/x86_64-linux-gnu/libgcc_s.so.1
+7b13e06ce000-7b13e06d2000 r--p 00028000 103:02 36833435                  /usr/lib/x86_64-linux-gnu/libgcc_s.so.1
+7b13e06d2000-7b13e06d3000 r--p 0002c000 103:02 36833435                  /usr/lib/x86_64-linux-gnu/libgcc_s.so.1
+7b13e06d3000-7b13e06d4000 rw-p 0002d000 103:02 36833435                  /usr/lib/x86_64-linux-gnu/libgcc_s.so.1
+7b13e06d4000-7b13e06d6000 rw-p 00000000 00:00 0 
+7b13e06d6000-7b13e06d8000 r--p 00000000 103:02 14031853                  /home/cangka/app/chess-engine/engines/glm-5.4-low-java/runtime/lib/libjli.so
+7b13e06d8000-7b13e06e2000 r-xp 00002000 103:02 14031853                  /home/cangka/app/chess-engine/engines/glm-5.4-low-java/runtime/lib/libjli.so
+7b13e06e2000-7b13e06e5000 r--p 0000c000 103:02 14031853                  /home/cangka/app/chess-engine/engines/glm-5.4-low-java/runtime/lib/libjli.so
+7b13e06e5000-7b13e06e6000 r--p 0000f000 103:02 14031853                  /home/cangka/app/chess-engine/engines/glm-5.4-low-java/runtime/lib/libjli.so
+7b13e06e6000-7b13e06e7000 rw-p 00010000 103:02 14031853                  /home/cangka/app/chess-engine/engines/glm-5.4-low-java/runtime/lib/libjli.so
+7b13e06e7000-7b13e06ea000 r--p 00000000 103:02 36831482                  /usr/lib/x86_64-linux-gnu/libz.so.1.3.1
+7b13e06ea000-7b13e06fd000 r-xp 00003000 103:02 36831482                  /usr/lib/x86_64-linux-gnu/libz.so.1.3.1
+7b13e06fd000-7b13e0703000 r--p 00016000 103:02 36831482                  /usr/lib/x86_64-linux-gnu/libz.so.1.3.1
+7b13e0703000-7b13e0704000 r--p 0001c000 103:02 36831482                  /usr/lib/x86_64-linux-gnu/libz.so.1.3.1
+7b13e0704000-7b13e0705000 rw-p 0001d000 103:02 36831482                  /usr/lib/x86_64-linux-gnu/libz.so.1.3.1
+7b13e0705000-7b13e071f000 rw-p 00000000 00:00 0 
+7b13e071f000-7b13e0720000 ---p 00000000 00:00 0 
+7b13e0720000-7b13e0721000 r--p 00000000 00:00 0 
+7b13e0721000-7b13e0722000 ---p 00000000 00:00 0 
+7b13e0722000-7b13e0724000 r--p 00000000 103:02 14031852                  /home/cangka/app/chess-engine/engines/glm-5.4-low-java/runtime/lib/libjimage.so
+7b13e0724000-7b13e0727000 r-xp 00002000 103:02 14031852                  /home/cangka/app/chess-engine/engines/glm-5.4-low-java/runtime/lib/libjimage.so
+7b13e0727000-7b13e0728000 r--p 00005000 103:02 14031852                  /home/cangka/app/chess-engine/engines/glm-5.4-low-java/runtime/lib/libjimage.so
+7b13e0728000-7b13e0729000 r--p 00006000 103:02 14031852                  /home/cangka/app/chess-engine/engines/glm-5.4-low-java/runtime/lib/libjimage.so
+7b13e0729000-7b13e072a000 rw-p 00007000 103:02 14031852                  /home/cangka/app/chess-engine/engines/glm-5.4-low-java/runtime/lib/libjimage.so
+7b13e072a000-7b13e072c000 rw-p 00000000 00:00 0 
+7b13e072c000-7b13e0730000 r--p 00000000 00:00 0                          [vvar]
+7b13e0730000-7b13e0732000 r--p 00000000 00:00 0                          [vvar_vclock]
+7b13e0732000-7b13e0734000 r-xp 00000000 00:00 0                          [vdso]
+7b13e0734000-7b13e0735000 r--p 00000000 103:02 36844533                  /usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2
+7b13e0735000-7b13e0764000 r-xp 00001000 103:02 36844533                  /usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2
+7b13e0764000-7b13e076f000 r--p 00030000 103:02 36844533                  /usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2
+7b13e076f000-7b13e0771000 r--p 0003b000 103:02 36844533                  /usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2
+7b13e0771000-7b13e0772000 rw-p 0003d000 103:02 36844533                  /usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2
+7b13e0772000-7b13e0773000 rw-p 00000000 00:00 0 
+7ffdf19d3000-7ffdf19f5000 rw-p 00000000 00:00 0                          [stack]
+ffffffffff600000-ffffffffff601000 --xp 00000000 00:00 0                  [vsyscall]
+Total number of mappings: 193
+
+
+[error occurred during error reporting (printing jvmti agent info), id 0xe0000001, Out of Memory Error (./src/hotspot/share/memory/allocation.cpp:44)]
+
+VM Arguments:
+jvm_args: -XX:SharedArchiveFile=/home/cangka/app/chess-engine/engines/glm-5.4-low-java/app.jsa -Xshare:auto -XX:+UseSerialGC -Xms64m -Xmx320m -Xss1m -XX:CompressedClassSpaceSize=48m -XX:MaxMetaspaceSize=96m -XX:ReservedCodeCacheSize=48m -XX:-UsePerfData -XX:+ExitOnOutOfMemoryError 
+java_command: /home/cangka/app/chess-engine/engines/glm-5.4-low-java/app.jar
+java_class_path (initial): /home/cangka/app/chess-engine/engines/glm-5.4-low-java/app.jar
+Launcher Type: SUN_STANDARD
+
+[Global flags]
+     bool UseCompressedOops                        = true                           {product lp64_product} {ergonomic}
+    ccstr SharedArchiveFile                        = /home/cangka/app/chess-engine/engines/glm-5.4-low-java/app.jsa      {JVMCI product} {command line}
+     bool ExitOnOutOfMemoryError                   = true                                      {product} {command line}
+     intx CICompilerCount                          = 12                                        {product} {ergonomic}
+   size_t MaxMetaspaceSize                         = 100663296                                 {product} {command line}
+   size_t CompressedClassSpaceSize                 = 50331648                                  {product} {command line}
+   size_t MinHeapDeltaBytes                        = 196608                                    {product} {ergonomic}
+     intx ThreadStackSize                          = 1024                                   {pd product} {command line}
+    uintx ReservedCodeCacheSize                    = 50331648                               {pd product} {command line}
+    uintx NonProfiledCodeHeapSize                  = 0                                      {pd product} {ergonomic}
+    uintx ProfiledCodeHeapSize                     = 0                                      {pd product} {ergonomic}
+    uintx NonNMethodCodeHeapSize                   = 4096                                   {pd product} {ergonomic}
+     bool UsePerfData                              = false                                     {product} {command line}
+     bool UseSerialGC                              = true                                      {product} {command line}
+   size_t MinHeapSize                              = 67108864                                  {product} {command line}
+   size_t InitialHeapSize                          = 67108864                                  {product} {command line}
+   size_t MaxHeapSize                              = 335544320                                 {product} {command line}
+   size_t SoftMaxHeapSize                          = 335544320                              {manageable} {ergonomic}
+   size_t OldSize                                  = 44761088                                  {product} {ergonomic}
+   size_t NewSize                                  = 22347776                                  {product} {ergonomic}
+   size_t MaxNewSize                               = 111804416                                 {product} {ergonomic}
+
+Logging:
+Log output configuration:
+ #0: stdout all=warning uptime,level,tags foldmultilines=false
+ #1: stderr all=off uptime,level,tags foldmultilines=false
+
+Release file:
+<release file has not been read>
+Environment Variables:
+JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64
+PATH=/home/cangka/.zcode/preinstalled-tools/production/bin:/home/cangka/.local/bin:/home/cangka/bin:/home/cangka/.bun/bin:/home/cangka/.local/share/mise/installs/flutter/3.41.9-stable/bin:/home/cangka/.local/share/mise/shims:/home/cangka/.opencode/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/home/cangka/.nvm/versions/node/v24.13.0/bin:/home/cangka/.local/share/pnpm:/home/cangka/.cargo/bin:/usr/games:/usr/local/games:/snap/bin:/usr/local/go/bin:/home/cangka/.local/share/JetBrains/Toolbox/scripts:/home/cangka/Android/cmdline-tools/latest/bin:/home/cangka/Android/platform-tools:/opt/ZCode/resources/tools/bfs:/opt/ZCode/resources/tools/ripgrep:/opt/ZCode/resources/tools/ugrep
+USERNAME=cangka
+SHELL=/bin/bash
+DISPLAY=:0
+WAYLAND_DISPLAY=wayland-0
+LANG=en_US.UTF-8
+LC_CTYPE=en_US.UTF-8
+LC_NUMERIC=id_ID.UTF-8
+LC_TIME=id_ID.UTF-8
+TERM=dumb
+
+Active Locale:
+LC_ALL=LC_CTYPE=en_US.UTF-8;LC_NUMERIC=id_ID.UTF-8;LC_TIME=id_ID.UTF-8;LC_COLLATE=en_US.UTF-8;LC_MONETARY=id_ID.UTF-8;LC_MESSAGES=en_US.UTF-8;LC_PAPER=id_ID.UTF-8;LC_NAME=id_ID.UTF-8;LC_ADDRESS=id_ID.UTF-8;LC_TELEPHONE=id_ID.UTF-8;LC_MEASUREMENT=id_ID.UTF-8;LC_IDENTIFICATION=id_ID.UTF-8
+LC_COLLATE=en_US.UTF-8
+LC_CTYPE=en_US.UTF-8
+LC_MESSAGES=en_US.UTF-8
+LC_MONETARY=id_ID.UTF-8
+LC_NUMERIC=id_ID.UTF-8
+LC_TIME=id_ID.UTF-8
+
+Signal Handlers:
+   SIGSEGV: 0x00007b13dfea3330 in libjvm.so+17445680, mask=11100100010111111101111111111110, flags=SA_RESTART|SA_SIGINFO, unblocked
+    SIGBUS: 0x00007b13dfea3330 in libjvm.so+17445680, mask=11100100010111111101111111111110, flags=SA_RESTART|SA_SIGINFO, unblocked
+    SIGFPE: 0x00007b13dfea3330 in libjvm.so+17445680, mask=11100100010111111101111111111110, flags=SA_RESTART|SA_SIGINFO, unblocked
+   SIGPIPE: 0x00007b13dfcf7b30 in libjvm.so+15694640, mask=11100100010111111101111111111110, flags=SA_RESTART|SA_SIGINFO, unblocked
+   SIGXFSZ: 0x00007b13dfcf7b30 in libjvm.so+15694640, mask=11100100010111111101111111111110, flags=SA_RESTART|SA_SIGINFO, unblocked
+    SIGILL: 0x00007b13dfea3330 in libjvm.so+17445680, mask=11100100010111111101111111111110, flags=SA_RESTART|SA_SIGINFO, unblocked
+   SIGUSR2: 0x00007b13dfcf9380 in libjvm.so+15700864, mask=00000000000000000000000000000000, flags=SA_RESTART|SA_SIGINFO, unblocked
+    SIGHUP: 0x00007b13dfcf6f40 in libjvm.so+15691584, mask=11100100010111111101111111111110, flags=SA_RESTART|SA_SIGINFO, unblocked
+    SIGINT: 0x00007b13dfcf6f40 in libjvm.so+15691584, mask=11100100010111111101111111111110, flags=SA_RESTART|SA_SIGINFO, unblocked
+   SIGTERM: 0x00007b13dfcf6f40 in libjvm.so+15691584, mask=11100100010111111101111111111110, flags=SA_RESTART|SA_SIGINFO, unblocked
+   SIGQUIT: 0x00007b13dfcf6f40 in libjvm.so+15691584, mask=11100100010111111101111111111110, flags=SA_RESTART|SA_SIGINFO, blocked
+   SIGTRAP: 0x00007b13dfea3330 in libjvm.so+17445680, mask=11100100010111111101111111111110, flags=SA_RESTART|SA_SIGINFO, unblocked
+
+
+Periodic native trim disabled
+
+---------------  S Y S T E M  ---------------
+
+OS:
+DISTRIB_ID=Ubuntu
+DISTRIB_RELEASE=26.04
+DISTRIB_CODENAME=resolute
+DISTRIB_DESCRIPTION="Ubuntu 26.04.1 LTS"
+uname: Linux 7.0.0-48-generic #48-Ubuntu SMP PREEMPT_DYNAMIC Wed Dec  2 13:12:37 UTC 2026 x86_64
+OS uptime: 5 days 4:29 hours
+libc: glibc 2.43 NPTL 2.43 
+rlimit (soft/hard): STACK 8192k/infinity , CORE 0k/infinity , NPROC 234601/234601 , NOFILE 524288/524288 , AS 1048576k/1048576k , CPU infinity/infinity , DATA infinity/infinity , FSIZE infinity/infinity , MEMLOCK infinity/infinity
+load average: 10,33 9,87 8,65
+
+/proc/meminfo:
+MemTotal:       65665044 kB
+MemFree:         6837476 kB
+MemAvailable:   11213592 kB
+Buffers:          113236 kB
+Cached:         17103000 kB
+SwapCached:        47708 kB
+Active:         19613712 kB
+Inactive:       26773272 kB
+Active(anon):   18474960 kB
+Inactive(anon): 21329556 kB
+Active(file):    1138752 kB
+Inactive(file):  5443716 kB
+Unevictable:       72856 kB
+Mlocked:           72856 kB
+SwapTotal:      33554428 kB
+SwapFree:       17618912 kB
+Zswap:                 0 kB
+Zswapped:              0 kB
+Dirty:             10196 kB
+Writeback:             0 kB
+AnonPages:      29194056 kB
+Mapped:         11346220 kB
+Shmem:          10627420 kB
+KReclaimable:    1313168 kB
+Slab:            2220188 kB
+SReclaimable:    1313168 kB
+SUnreclaim:       907020 kB
+KernelStack:       58560 kB
+PageTables:       397452 kB
+SecPageTables:    113708 kB
+NFS_Unstable:          0 kB
+Bounce:                0 kB
+WritebackTmp:          0 kB
+CommitLimit:    66386948 kB
+Committed_AS:   111782704 kB
+VmallocTotal:   34359738367 kB
+VmallocUsed:      728512 kB
+VmallocChunk:          0 kB
+Percpu:            34240 kB
+HardwareCorrupted:     0 kB
+AnonHugePages:    247808 kB
+ShmemHugePages:        0 kB
+ShmemPmdMapped:        0 kB
+FileHugePages:     40960 kB
+FilePmdMapped:         0 kB
+CmaTotal:              0 kB
+CmaFree:         1302488 kB
+Unaccepted:            0 kB
+Balloon:               0 kB
+GPUActive:             0 kB
+GPUReclaim:            0 kB
+HugePages_Total:       0
+HugePages_Free:        0
+HugePages_Rsvd:        0
+HugePages_Surp:        0
+Hugepagesize:       2048 kB
+Hugetlb:               0 kB
+DirectMap4k:    42805288 kB
+DirectMap2M:    19937280 kB
+DirectMap1G:     5242880 kB
+
+/sys/kernel/mm/transparent_hugepage/enabled: always [madvise] never
+/sys/kernel/mm/transparent_hugepage/hpage_pmd_size: 2097152
+/sys/kernel/mm/transparent_hugepage/defrag (defrag/compaction efforts parameter): always defer defer+madvise [madvise] never
+
+Process Memory:
+Could not open /proc/self/status to get process memory related information
+C-Heap outstanding allocations: 15853K, retained: 982K
+glibc malloc tunables: (default)
+
+/proc/sys/kernel/threads-max (system-wide limit on the number of threads): 469203
+/proc/sys/vm/max_map_count (maximum number of memory map areas a process may have): 1048576
+/proc/sys/vm/swappiness (control to define how aggressively the kernel swaps out anonymous memory): 130
+/proc/sys/kernel/pid_max (system-wide limit on number of process identifiers): 4194304
+
+container information not found.
+
+CPU: total 20 (initial active 20) (10 cores per cpu, 2 threads per core) family 6 model 183 stepping 1 microcode 0x133, cx8, cmov, fxsr, ht, mmx, 3dnowpref, sse, sse2, sse3, ssse3, sse4.1, sse4.2, popcnt, lzcnt, tsc, tscinvbit, avx, avx2, aes, erms, clmul, bmi1, bmi2, adx, sha, fma, vzeroupper, clflush, clflushopt, clwb, serialize, rdtscp, rdpid, fsrm, f16c, pku, ospke, cet_ibt, cet_ss
+/proc/cpuinfo:
+processor	: 0
+vendor_id	: GenuineIntel
+cpu family	: 6
+model		: 183
+model name	: 13th Gen Intel(R) Core(TM) i5-13600KF
+stepping	: 1
+microcode	: 0x133
+cpu MHz		: 4700.000
+cache size	: 24576 KB
+physical id	: 0
+siblings	: 20
+core id		: 0
+cpu cores	: 14
+apicid		: 0
+initial apicid	: 0
+fpu		: yes
+fpu_exception	: yes
+cpuid level	: 32
+wp		: yes
+flags		: fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush dts acpi mmx fxsr sse sse2 ss ht tm pbe syscall nx pdpe1gb rdtscp lm constant_tsc art arch_perfmon pebs bts rep_good nopl xtopology nonstop_tsc cpuid aperfmperf tsc_known_freq pni pclmulqdq dtes64 monitor ds_cpl vmx est tm2 ssse3 sdbg fma cx16 xtpr pdcm pcid sse4_1 sse4_2 x2apic movbe popcnt tsc_deadline_timer aes xsave avx f16c rdrand lahf_lm abm 3dnowprefetch cpuid_fault epb ssbd ibrs ibpb stibp ibrs_enhanced tpr_shadow flexpriority ept vpid ept_ad fsgsbase tsc_adjust bmi1 avx2 smep bmi2 erms invpcid rdseed adx smap clflushopt clwb intel_pt sha_ni xsaveopt xsavec xgetbv1 xsaves split_lock_detect user_shstk avx_vnni dtherm ida arat pln pts hwp hwp_notify hwp_act_window hwp_epp hwp_pkg_req hfi vnmi umip pku ospke waitpkg gfni vaes vpclmulqdq rdpid movdiri movdir64b fsrm md_clear serialize arch_lbr ibt flush_l1d arch_capabilities
+vmx flags	: vnmi preemption_timer posted_intr invvpid ept_x_only ept_ad ept_1gb flexpriority apicv tsc_offset vtpr mtf vapic ept vpid unrestricted_guest vapic_reg vid ple shadow_vmcs ept_violation_ve ept_mode_based_exec tsc_scaling usr_wait_pause
+bugs		: spectre_v1 spectre_v2 spec_store_bypass swapgs eibrs_pbrsb rfds bhi spectre_v2_user vmscape
+bogomips	: 6988.80
+clflush size	: 64
+cache_alignment	: 64
+address sizes	: 39 bits physical, 48 bits virtual
+power management:
+
+processor	: 1
+vendor_id	: GenuineIntel
+cpu family	: 6
+model		: 183
+model name	: 13th Gen Intel(R) Core(TM) i5-13600KF
+stepping	: 1
+microcode	: 0x133
+cpu MHz		: 4699.952
+cache size	: 24576 KB
+physical id	: 0
+siblings	: 20
+core id		: 0
+cpu cores	: 14
+apicid		: 1
+initial apicid	: 1
+fpu		: yes
+fpu_exception	: yes
+cpuid level	: 32
+wp		: yes
+flags		: fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush dts acpi mmx fxsr sse sse2 ss ht tm pbe syscall nx pdpe1gb rdtscp lm constant_tsc art arch_perfmon pebs bts rep_good nopl xtopology nonstop_tsc cpuid aperfmperf tsc_known_freq pni pclmulqdq dtes64 monitor ds_cpl vmx est tm2 ssse3 sdbg fma cx16 xtpr pdcm pcid sse4_1 sse4_2 x2apic movbe popcnt tsc_deadline_timer aes xsave avx f16c rdrand lahf_lm abm 3dnowprefetch cpuid_fault epb ssbd ibrs ibpb stibp ibrs_enhanced tpr_shadow flexpriority ept vpid ept_ad fsgsbase tsc_adjust bmi1 avx2 smep bmi2 erms invpcid rdseed adx smap clflushopt clwb intel_pt sha_ni xsaveopt xsavec xgetbv1 xsaves split_lock_detect user_shstk avx_vnni dtherm ida arat pln pts hwp hwp_notify hwp_act_window hwp_epp hwp_pkg_req hfi vnmi umip pku ospke waitpkg gfni vaes vpclmulqdq rdpid movdiri movdir64b fsrm md_clear serialize arch_lbr ibt flush_l1d arch_capabilities
+vmx flags	: vnmi preemption_timer posted_intr invvpid ept_x_only ept_ad ept_1gb flexpriority apicv tsc_offset vtpr mtf vapic ept vpid unrestricted_guest vapic_reg vid ple shadow_vmcs ept_violation_ve ept_mode_based_exec tsc_scaling usr_wait_pause
+bugs		: spectre_v1 spectre_v2 spec_store_bypass swapgs eibrs_pbrsb rfds bhi spectre_v2_user vmscape
+bogomips	: 6988.80
+clflush size	: 64
+cache_alignment	: 64
+address sizes	: 39 bits physical, 48 bits virtual
+power management:
+
+processor	: 2
+vendor_id	: GenuineIntel
+cpu family	: 6
+model		: 183
+model name	: 13th Gen Intel(R) Core(TM) i5-13600KF
+stepping	: 1
+microcode	: 0x133
+cpu MHz		: 4699.940
+cache size	: 24576 KB
+physical id	: 0
+siblings	: 20
+core id		: 4
+cpu cores	: 14
+apicid		: 8
+initial apicid	: 8
+fpu		: yes
+fpu_exception	: yes
+cpuid level	: 32
+wp		: yes
+flags		: fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush dts acpi mmx fxsr sse sse2 ss ht tm pbe syscall nx pdpe1gb rdtscp lm constant_tsc art arch_perfmon pebs bts rep_good nopl xtopology nonstop_tsc cpuid aperfmperf tsc_known_freq pni pclmulqdq dtes64 monitor ds_cpl vmx est tm2 ssse3 sdbg fma cx16 xtpr pdcm pcid sse4_1 sse4_2 x2apic movbe popcnt tsc_deadline_timer aes xsave avx f16c rdrand lahf_lm abm 3dnowprefetch cpuid_fault epb ssbd ibrs ibpb stibp ibrs_enhanced tpr_shadow flexpriority ept vpid ept_ad fsgsbase tsc_adjust bmi1 avx2 smep bmi2 erms invpcid rdseed adx smap clflushopt clwb intel_pt sha_ni xsaveopt xsavec xgetbv1 xsaves split_lock_detect user_shstk avx_vnni dtherm ida arat pln pts hwp hwp_notify hwp_act_window hwp_epp hwp_pkg_req hfi vnmi umip pku ospke waitpkg gfni vaes vpclmulqdq rdpid movdiri movdir64b fsrm md_clear serialize arch_lbr ibt flush_l1d arch_capabilities
+vmx flags	: vnmi preemption_timer posted_intr invvpid ept_x_only ept_ad ept_1gb flexpriority apicv tsc_offset vtpr mtf vapic ept vpid unrestricted_guest vapic_reg vid ple shadow_vmcs ept_violation_ve ept_mode_based_exec tsc_scaling usr_wait_pause
+bugs		: spectre_v1 spectre_v2 spec_store_bypass swapgs eibrs_pbrsb rfds bhi spectre_v2_user vmscape
+bogomips	: 6988.80
+clflush size	: 64
+cache_alignment	: 64
+address sizes	: 39 bits physical, 48 bits virtual
+power management:
+
+processor	: 3
+vendor_id	: GenuineIntel
+cpu family	: 6
+model		: 183
+model name	: 13th Gen Intel(R) Core(TM) i5-13600KF
+stepping	: 1
+microcode	: 0x133
+cpu MHz		: 4700.000
+cache size	: 24576 KB
+physical id	: 0
+siblings	: 20
+core id		: 4
+cpu cores	: 14
+apicid		: 9
+initial apicid	: 9
+fpu		: yes
+fpu_exception	: yes
+cpuid level	: 32
+wp		: yes
+flags		: fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush dts acpi mmx fxsr sse sse2 ss ht tm pbe syscall nx pdpe1gb rdtscp lm constant_tsc art arch_perfmon pebs bts rep_good nopl xtopology nonstop_tsc cpuid aperfmperf tsc_known_freq pni pclmulqdq dtes64 monitor ds_cpl vmx est tm2 ssse3 sdbg fma cx16 xtpr pdcm pcid sse4_1 sse4_2 x2apic movbe popcnt tsc_deadline_timer aes xsave avx f16c rdrand lahf_lm abm 3dnowprefetch cpuid_fault epb ssbd ibrs ibpb stibp ibrs_enhanced tpr_shadow flexpriority ept vpid ept_ad fsgsbase tsc_adjust bmi1 avx2 smep bmi2 erms invpcid rdseed adx smap clflushopt clwb intel_pt sha_ni xsaveopt xsavec xgetbv1 xsaves split_lock_detect user_shstk avx_vnni dtherm ida arat pln pts hwp hwp_notify hwp_act_window hwp_epp hwp_pkg_req hfi vnmi umip pku ospke waitpkg gfni vaes vpclmulqdq rdpid movdiri movdir64b fsrm md_clear serialize arch_lbr ibt flush_l1d arch_capabilities
+vmx flags	: vnmi preemption_timer posted_intr invvpid ept_x_only ept_ad ept_1gb flexpriority apicv tsc_offset vtpr mtf vapic ept vpid unrestricted_guest vapic_reg vid ple shadow_vmcs ept_violation_ve ept_mode_based_exec tsc_scaling usr_wait_pause
+bugs		: spectre_v1 spectre_v2 spec_store_bypass swapgs eibrs_pbrsb rfds bhi spectre_v2_user vmscape
+bogomips	: 6988.80
+clflush size	: 64
+cache_alignment	: 64
+address sizes	: 39 bits physical, 48 bits virtual
+power management:
+
+processor	: 4
+vendor_id	: GenuineIntel
+cpu family	: 6
+model		: 183
+model name	: 13th Gen Intel(R) Core(TM) i5-13600KF
+stepping	: 1
+microcode	: 0x133
+cpu MHz		: 4700.000
+cache size	: 24576 KB
+physical id	: 0
+siblings	: 20
+core id		: 8
+cpu cores	: 14
+apicid		: 16
+initial apicid	: 16
+fpu		: yes
+fpu_exception	: yes
+cpuid level	: 32
+wp		: yes
+flags		: fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush dts acpi mmx fxsr sse sse2 ss ht tm pbe syscall nx pdpe1gb rdtscp lm constant_tsc art arch_perfmon pebs bts rep_good nopl xtopology nonstop_tsc cpuid aperfmperf tsc_known_freq pni pclmulqdq dtes64 monitor ds_cpl vmx est tm2 ssse3 sdbg fma cx16 xtpr pdcm pcid sse4_1 sse4_2 x2apic movbe popcnt tsc_deadline_timer aes xsave avx f16c rdrand lahf_lm abm 3dnowprefetch cpuid_fault epb ssbd ibrs ibpb stibp ibrs_enhanced tpr_shadow flexpriority ept vpid ept_ad fsgsbase tsc_adjust bmi1 avx2 smep bmi2 erms invpcid rdseed adx smap clflushopt clwb intel_pt sha_ni xsaveopt xsavec xgetbv1 xsaves split_lock_detect user_shstk avx_vnni dtherm ida arat pln pts hwp hwp_notify hwp_act_window hwp_epp hwp_pkg_req hfi vnmi umip pku ospke waitpkg gfni vaes vpclmulqdq rdpid movdiri movdir64b fsrm md_clear serialize arch_lbr ibt flush_l1d arch_capabilities
+vmx flags	: vnmi preemption_timer posted_intr invvpid ept_x_only ept_ad ept_1gb flexpriority apicv tsc_offset vtpr mtf vapic ept vpid unrestricted_guest vapic_reg vid ple shadow_vmcs ept_violation_ve ept_mode_based_exec tsc_scaling usr_wait_pause
+bugs		: spectre_v1 spectre_v2 spec_store_bypass swapgs eibrs_pbrsb rfds bhi spectre_v2_user vmscape
+bogomips	: 6988.80
+clflush size	: 64
+cache_alignment	: 64
+address sizes	: 39 bits physical, 48 bits virtual
+power management:
+
+processor	: 5
+vendor_id	: GenuineIntel
+cpu family	: 6
+model		: 183
+model name	: 13th Gen Intel(R) Core(TM) i5-13600KF
+stepping	: 1
+microcode	: 0x133
+cpu MHz		: 4700.000
+cache size	: 24576 KB
+physical id	: 0
+siblings	: 20
+core id		: 8
+cpu cores	: 14
+apicid		: 17
+initial apicid	: 17
+fpu		: yes
+fpu_exception	: yes
+cpuid level	: 32
+wp		: yes
+flags		: fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush dts acpi mmx fxsr sse sse2 ss ht tm pbe syscall nx pdpe1gb rdtscp lm constant_tsc art arch_perfmon pebs bts rep_good nopl xtopology nonstop_tsc cpuid aperfmperf tsc_known_freq pni pclmulqdq dtes64 monitor ds_cpl vmx est tm2 ssse3 sdbg fma cx16 xtpr pdcm pcid sse4_1 sse4_2 x2apic movbe popcnt tsc_deadline_timer aes xsave avx f16c rdrand lahf_lm abm 3dnowprefetch cpuid_fault epb ssbd ibrs ibpb stibp ibrs_enhanced tpr_shadow flexpriority ept vpid ept_ad fsgsbase tsc_adjust bmi1 avx2 smep bmi2 erms invpcid rdseed adx smap clflushopt clwb intel_pt sha_ni xsaveopt xsavec xgetbv1 xsaves split_lock_detect user_shstk avx_vnni dtherm ida arat pln pts hwp hwp_notify hwp_act_window hwp_epp hwp_pkg_req hfi vnmi umip pku ospke waitpkg gfni vaes vpclmulqdq rdpid movdiri movdir64b fsrm md_clear serialize arch_lbr ibt flush_l1d arch_capabilities
+vmx flags	: vnmi preemption_timer posted_intr invvpid ept_x_only ept_ad ept_1gb flexpriority apicv tsc_offset vtpr mtf vapic ept vpid unrestricted_guest vapic_reg vid ple shadow_vmcs ept_violation_ve ept_mode_based_exec tsc_scaling usr_wait_pause
+bugs		: spectre_v1 spectre_v2 spec_store_bypass swapgs eibrs_pbrsb rfds bhi spectre_v2_user vmscape
+bogomips	: 6988.80
+clflush size	: 64
+cache_alignment	: 64
+address sizes	: 39 bits physical, 48 bits virtual
+power management:
+
+processor	: 6
+vendor_id	: GenuineIntel
+cpu family	: 6
+model		: 183
+model name	: 13th Gen Intel(R) Core(TM) i5-13600KF
+stepping	: 1
+microcode	: 0x133
+cpu MHz		: 4700.047
+cache size	: 24576 KB
+physical id	: 0
+siblings	: 20
+core id		: 12
+cpu cores	: 14
+apicid		: 24
+initial apicid	: 24
+fpu		: yes
+fpu_exception	: yes
+cpuid level	: 32
+wp		: yes
+flags		: fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush dts acpi mmx fxsr sse sse2 ss ht tm pbe syscall nx pdpe1gb rdtscp lm constant_tsc art arch_perfmon pebs bts rep_good nopl xtopology nonstop_tsc cpuid aperfmperf tsc_known_freq pni pclmulqdq dtes64 monitor ds_cpl vmx est tm2 ssse3 sdbg fma cx16 xtpr pdcm pcid sse4_1 sse4_2 x2apic movbe popcnt tsc_deadline_timer aes xsave avx f16c rdrand lahf_lm abm 3dnowprefetch cpuid_fault epb ssbd ibrs ibpb stibp ibrs_enhanced tpr_shadow flexpriority ept vpid ept_ad fsgsbase tsc_adjust bmi1 avx2 smep bmi2 erms invpcid rdseed adx smap clflushopt clwb intel_pt sha_ni xsaveopt xsavec xgetbv1 xsaves split_lock_detect user_shstk avx_vnni dtherm ida arat pln pts hwp hwp_notify hwp_act_window hwp_epp hwp_pkg_req hfi vnmi umip pku ospke waitpkg gfni vaes vpclmulqdq rdpid movdiri movdir64b fsrm md_clear serialize arch_lbr ibt flush_l1d arch_capabilities
+vmx flags	: vnmi preemption_timer posted_intr invvpid ept_x_only ept_ad ept_1gb flexpriority apicv tsc_offset vtpr mtf vapic ept vpid unrestricted_guest vapic_reg vid ple shadow_vmcs ept_violation_ve ept_mode_based_exec tsc_scaling usr_wait_pause
+bugs		: spectre_v1 spectre_v2 spec_store_bypass swapgs eibrs_pbrsb rfds bhi spectre_v2_user vmscape
+bogomips	: 6988.80
+clflush size	: 64
+cache_alignment	: 64
+address sizes	: 39 bits physical, 48 bits virtual
+power management:
+
+processor	: 7
+vendor_id	: GenuineIntel
+cpu family	: 6
+model		: 183
+model name	: 13th Gen Intel(R) Core(TM) i5-13600KF
+stepping	: 1
+microcode	: 0x133
+cpu MHz		: 4700.000
+cache size	: 24576 KB
+physical id	: 0
+siblings	: 20
+core id		: 12
+cpu cores	: 14
+apicid		: 25
+initial apicid	: 25
+fpu		: yes
+fpu_exception	: yes
+cpuid level	: 32
+wp		: yes
+flags		: fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush dts acpi mmx fxsr sse sse2 ss ht tm pbe syscall nx pdpe1gb rdtscp lm constant_tsc art arch_perfmon pebs bts rep_good nopl xtopology nonstop_tsc cpuid aperfmperf tsc_known_freq pni pclmulqdq dtes64 monitor ds_cpl vmx est tm2 ssse3 sdbg fma cx16 xtpr pdcm pcid sse4_1 sse4_2 x2apic movbe popcnt tsc_deadline_timer aes xsave avx f16c rdrand lahf_lm abm 3dnowprefetch cpuid_fault epb ssbd ibrs ibpb stibp ibrs_enhanced tpr_shadow flexpriority ept vpid ept_ad fsgsbase tsc_adjust bmi1 avx2 smep bmi2 erms invpcid rdseed adx smap clflushopt clwb intel_pt sha_ni xsaveopt xsavec xgetbv1 xsaves split_lock_detect user_shstk avx_vnni dtherm ida arat pln pts hwp hwp_notify hwp_act_window hwp_epp hwp_pkg_req hfi vnmi umip pku ospke waitpkg gfni vaes vpclmulqdq rdpid movdiri movdir64b fsrm md_clear serialize arch_lbr ibt flush_l1d arch_capabilities
+vmx flags	: vnmi preemption_timer posted_intr invvpid ept_x_only ept_ad ept_1gb flexpriority apicv tsc_offset vtpr mtf vapic ept vpid unrestricted_guest vapic_reg vid ple shadow_vmcs ept_violation_ve ept_mode_based_exec tsc_scaling usr_wait_pause
+bugs		: spectre_v1 spectre_v2 spec_store_bypass swapgs eibrs_pbrsb rfds bhi spectre_v2_user vmscape
+bogomips	: 6988.80
+clflush size	: 64
+cache_alignment	: 64
+address sizes	: 39 bits physical, 48 bits virtual
+power management:
+
+processor	: 8
+vendor_id	: GenuineIntel
+cpu family	: 6
+model		: 183
+model name	: 13th Gen Intel(R) Core(TM) i5-13600KF
+stepping	: 1
+microcode	: 0x133
+cpu MHz		: 4680.334
+cache size	: 24576 KB
+physical id	: 0
+siblings	: 20
+core id		: 16
+cpu cores	: 14
+apicid		: 32
+initial apicid	: 32
+fpu		: yes
+fpu_exception	: yes
+cpuid level	: 32
+wp		: yes
+flags		: fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush dts acpi mmx fxsr sse sse2 ss ht tm pbe syscall nx pdpe1gb rdtscp lm constant_tsc art arch_perfmon pebs bts rep_good nopl xtopology nonstop_tsc cpuid aperfmperf tsc_known_freq pni pclmulqdq dtes64 monitor ds_cpl vmx est tm2 ssse3 sdbg fma cx16 xtpr pdcm pcid sse4_1 sse4_2 x2apic movbe popcnt tsc_deadline_timer aes xsave avx f16c rdrand lahf_lm abm 3dnowprefetch cpuid_fault epb ssbd ibrs ibpb stibp ibrs_enhanced tpr_shadow flexpriority ept vpid ept_ad fsgsbase tsc_adjust bmi1 avx2 smep bmi2 erms invpcid rdseed adx smap clflushopt clwb intel_pt sha_ni xsaveopt xsavec xgetbv1 xsaves split_lock_detect user_shstk avx_vnni dtherm ida arat pln pts hwp hwp_notify hwp_act_window hwp_epp hwp_pkg_req hfi vnmi umip pku ospke waitpkg gfni vaes vpclmulqdq rdpid movdiri movdir64b fsrm md_clear serialize arch_lbr ibt flush_l1d arch_capabilities
+vmx flags	: vnmi preemption_timer posted_intr invvpid ept_x_only ept_ad ept_1gb flexpriority apicv tsc_offset vtpr mtf vapic ept vpid unrestricted_guest vapic_reg vid ple shadow_vmcs ept_violation_ve ept_mode_based_exec tsc_scaling usr_wait_pause
+bugs		: spectre_v1 spectre_v2 spec_store_bypass swapgs eibrs_pbrsb rfds bhi spectre_v2_user vmscape
+bogomips	: 6988.80
+clflush size	: 64
+cache_alignment	: 64
+address sizes	: 39 bits physical, 48 bits virtual
+power management:
+
+processor	: 9
+vendor_id	: GenuineIntel
+cpu family	: 6
+model		: 183
+model name	: 13th Gen Intel(R) Core(TM) i5-13600KF
+stepping	: 1
+microcode	: 0x133
+cpu MHz		: 4700.000
+cache size	: 24576 KB
+physical id	: 0
+siblings	: 20
+core id		: 16
+cpu cores	: 14
+apicid		: 33
+initial apicid	: 33
+fpu		: yes
+fpu_exception	: yes
+cpuid level	: 32
+wp		: yes
+flags		: fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush dts acpi mmx fxsr sse sse2 ss ht tm pbe syscall nx pdpe1gb rdtscp lm constant_tsc art arch_perfmon pebs bts rep_good nopl xtopology nonstop_tsc cpuid aperfmperf tsc_known_freq pni pclmulqdq dtes64 monitor ds_cpl vmx est tm2 ssse3 sdbg fma cx16 xtpr pdcm pcid sse4_1 sse4_2 x2apic movbe popcnt tsc_deadline_timer aes xsave avx f16c rdrand lahf_lm abm 3dnowprefetch cpuid_fault epb ssbd ibrs ibpb stibp ibrs_enhanced tpr_shadow flexpriority ept vpid ept_ad fsgsbase tsc_adjust bmi1 avx2 smep bmi2 erms invpcid rdseed adx smap clflushopt clwb intel_pt sha_ni xsaveopt xsavec xgetbv1 xsaves split_lock_detect user_shstk avx_vnni dtherm ida arat pln pts hwp hwp_notify hwp_act_window hwp_epp hwp_pkg_req hfi vnmi umip pku ospke waitpkg gfni vaes vpclmulqdq rdpid movdiri movdir64b fsrm md_clear serialize arch_lbr ibt flush_l1d arch_capabilities
+vmx flags	: vnmi preemption_timer posted_intr invvpid ept_x_only ept_ad ept_1gb flexpriority apicv tsc_offset vtpr mtf vapic ept vpid unrestricted_guest vapic_reg vid ple shadow_vmcs ept_violation_ve ept_mode_based_exec tsc_scaling usr_wait_pause
+bugs		: spectre_v1 spectre_v2 spec_store_bypass swapgs eibrs_pbrsb rfds bhi spectre_v2_user vmscape
+bogomips	: 6988.80
+clflush size	: 64
+cache_alignment	: 64
+address sizes	: 39 bits physical, 48 bits virtual
+power management:
+
+processor	: 10
+vendor_id	: GenuineIntel
+cpu family	: 6
+model		: 183
+model name	: 13th Gen Intel(R) Core(TM) i5-13600KF
+stepping	: 1
+microcode	: 0x133
+cpu MHz		: 800.000
+cache size	: 24576 KB
+physical id	: 0
+siblings	: 20
+core id		: 20
+cpu cores	: 14
+apicid		: 40
+initial apicid	: 40
+fpu		: yes
+fpu_exception	: yes
+cpuid level	: 32
+wp		: yes
+flags		: fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush dts acpi mmx fxsr sse sse2 ss ht tm pbe syscall nx pdpe1gb rdtscp lm constant_tsc art arch_perfmon pebs bts rep_good nopl xtopology nonstop_tsc cpuid aperfmperf tsc_known_freq pni pclmulqdq dtes64 monitor ds_cpl vmx est tm2 ssse3 sdbg fma cx16 xtpr pdcm pcid sse4_1 sse4_2 x2apic movbe popcnt tsc_deadline_timer aes xsave avx f16c rdrand lahf_lm abm 3dnowprefetch cpuid_fault epb ssbd ibrs ibpb stibp ibrs_enhanced tpr_shadow flexpriority ept vpid ept_ad fsgsbase tsc_adjust bmi1 avx2 smep bmi2 erms invpcid rdseed adx smap clflushopt clwb intel_pt sha_ni xsaveopt xsavec xgetbv1 xsaves split_lock_detect user_shstk avx_vnni dtherm ida arat pln pts hwp hwp_notify hwp_act_window hwp_epp hwp_pkg_req hfi vnmi umip pku ospke waitpkg gfni vaes vpclmulqdq rdpid movdiri movdir64b fsrm md_clear serialize arch_lbr ibt flush_l1d arch_capabilities
+vmx flags	: vnmi preemption_timer posted_intr invvpid ept_x_only ept_ad ept_1gb flexpriority apicv tsc_offset vtpr mtf vapic ept vpid unrestricted_guest vapic_reg vid ple shadow_vmcs ept_violation_ve ept_mode_based_exec tsc_scaling usr_wait_pause
+bugs		: spectre_v1 spectre_v2 spec_store_bypass swapgs eibrs_pbrsb rfds bhi spectre_v2_user vmscape
+bogomips	: 6988.80
+clflush size	: 64
+cache_alignment	: 64
+address sizes	: 39 bits physical, 48 bits virtual
+power management:
+
+processor	: 11
+vendor_id	: GenuineIntel
+cpu family	: 6
+model		: 183
+model name	: 13th Gen Intel(R) Core(TM) i5-13600KF
+stepping	: 1
+microcode	: 0x133
+cpu MHz		: 4700.000
+cache size	: 24576 KB
+physical id	: 0
+siblings	: 20
+core id		: 20
+cpu cores	: 14
+apicid		: 41
+initial apicid	: 41
+fpu		: yes
+fpu_exception	: yes
+cpuid level	: 32
+wp		: yes
+flags		: fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush dts acpi mmx fxsr sse sse2 ss ht tm pbe syscall nx pdpe1gb rdtscp lm constant_tsc art arch_perfmon pebs bts rep_good nopl xtopology nonstop_tsc cpuid aperfmperf tsc_known_freq pni pclmulqdq dtes64 monitor ds_cpl vmx est tm2 ssse3 sdbg fma cx16 xtpr pdcm pcid sse4_1 sse4_2 x2apic movbe popcnt tsc_deadline_timer aes xsave avx f16c rdrand lahf_lm abm 3dnowprefetch cpuid_fault epb ssbd ibrs ibpb stibp ibrs_enhanced tpr_shadow flexpriority ept vpid ept_ad fsgsbase tsc_adjust bmi1 avx2 smep bmi2 erms invpcid rdseed adx smap clflushopt clwb intel_pt sha_ni xsaveopt xsavec xgetbv1 xsaves split_lock_detect user_shstk avx_vnni dtherm ida arat pln pts hwp hwp_notify hwp_act_window hwp_epp hwp_pkg_req hfi vnmi umip pku ospke waitpkg gfni vaes vpclmulqdq rdpid movdiri movdir64b fsrm md_clear serialize arch_lbr ibt flush_l1d arch_capabilities
+vmx flags	: vnmi preemption_timer posted_intr invvpid ept_x_only ept_ad ept_1gb flexpriority apicv tsc_offset vtpr mtf vapic ept vpid unrestricted_guest vapic_reg vid ple shadow_vmcs ept_violation_ve ept_mode_based_exec tsc_scaling usr_wait_pause
+bugs		: spectre_v1 spectre_v2 spec_store_bypass swapgs eibrs_pbrsb rfds bhi spectre_v2_user vmscape
+bogomips	: 6988.80
+clflush size	: 64
+cache_alignment	: 64
+address sizes	: 39 bits physical, 48 bits virtual
+power management:
+
+processor	: 12
+vendor_id	: GenuineIntel
+cpu family	: 6
+model		: 183
+model name	: 13th Gen Intel(R) Core(TM) i5-13600KF
+stepping	: 1
+microcode	: 0x133
+cpu MHz		: 3500.104
+cache size	: 24576 KB
+physical id	: 0
+siblings	: 20
+core id		: 24
+cpu cores	: 14
+apicid		: 48
+initial apicid	: 48
+fpu		: yes
+fpu_exception	: yes
+cpuid level	: 32
+wp		: yes
+flags		: fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush dts acpi mmx fxsr sse sse2 ss ht tm pbe syscall nx pdpe1gb rdtscp lm constant_tsc art arch_perfmon pebs bts rep_good nopl xtopology nonstop_tsc cpuid aperfmperf tsc_known_freq pni pclmulqdq dtes64 monitor ds_cpl vmx est tm2 ssse3 sdbg fma cx16 xtpr pdcm pcid sse4_1 sse4_2 x2apic movbe popcnt tsc_deadline_timer aes xsave avx f16c rdrand lahf_lm abm 3dnowprefetch cpuid_fault epb ssbd ibrs ibpb stibp ibrs_enhanced tpr_shadow flexpriority ept vpid ept_ad fsgsbase tsc_adjust bmi1 avx2 smep bmi2 erms invpcid rdseed adx smap clflushopt clwb intel_pt sha_ni xsaveopt xsavec xgetbv1 xsaves split_lock_detect user_shstk avx_vnni dtherm ida arat pln pts hwp hwp_notify hwp_act_window hwp_epp hwp_pkg_req hfi vnmi umip pku ospke waitpkg gfni vaes vpclmulqdq rdpid movdiri movdir64b fsrm md_clear serialize arch_lbr ibt flush_l1d arch_capabilities
+vmx flags	: vnmi preemption_timer posted_intr invvpid ept_x_only ept_ad ept_1gb flexpriority apicv tsc_offset vtpr mtf vapic ept vpid unrestricted_guest vapic_reg vid ple shadow_vmcs ept_violation_ve ept_mode_based_exec tsc_scaling usr_wait_pause
+bugs		: spectre_v1 spectre_v2 spec_store_bypass swapgs eibrs_pbrsb rfds bhi spectre_v2_user vmscape
+bogomips	: 6988.80
+clflush size	: 64
+cache_alignment	: 64
+address sizes	: 39 bits physical, 48 bits virtual
+power management:
+
+processor	: 13
+vendor_id	: GenuineIntel
+cpu family	: 6
+model		: 183
+model name	: 13th Gen Intel(R) Core(TM) i5-13600KF
+stepping	: 1
+microcode	: 0x133
+cpu MHz		: 3500.016
+cache size	: 24576 KB
+physical id	: 0
+siblings	: 20
+core id		: 25
+cpu cores	: 14
+apicid		: 50
+initial apicid	: 50
+fpu		: yes
+fpu_exception	: yes
+cpuid level	: 32
+wp		: yes
+flags		: fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush dts acpi mmx fxsr sse sse2 ss ht tm pbe syscall nx pdpe1gb rdtscp lm constant_tsc art arch_perfmon pebs bts rep_good nopl xtopology nonstop_tsc cpuid aperfmperf tsc_known_freq pni pclmulqdq dtes64 monitor ds_cpl vmx est tm2 ssse3 sdbg fma cx16 xtpr pdcm pcid sse4_1 sse4_2 x2apic movbe popcnt tsc_deadline_timer aes xsave avx f16c rdrand lahf_lm abm 3dnowprefetch cpuid_fault epb ssbd ibrs ibpb stibp ibrs_enhanced tpr_shadow flexpriority ept vpid ept_ad fsgsbase tsc_adjust bmi1 avx2 smep bmi2 erms invpcid rdseed adx smap clflushopt clwb intel_pt sha_ni xsaveopt xsavec xgetbv1 xsaves split_lock_detect user_shstk avx_vnni dtherm ida arat pln pts hwp hwp_notify hwp_act_window hwp_epp hwp_pkg_req hfi vnmi umip pku ospke waitpkg gfni vaes vpclmulqdq rdpid movdiri movdir64b fsrm md_clear serialize arch_lbr ibt flush_l1d arch_capabilities
+vmx flags	: vnmi preemption_timer posted_intr invvpid ept_x_only ept_ad ept_1gb flexpriority apicv tsc_offset vtpr mtf vapic ept vpid unrestricted_guest vapic_reg vid ple shadow_vmcs ept_violation_ve ept_mode_based_exec tsc_scaling usr_wait_pause
+bugs		: spectre_v1 spectre_v2 spec_store_bypass swapgs eibrs_pbrsb rfds bhi spectre_v2_user vmscape
+bogomips	: 6988.80
+clflush size	: 64
+cache_alignment	: 64
+address sizes	: 39 bits physical, 48 bits virtual
+power management:
+
+processor	: 14
+vendor_id	: GenuineIntel
+cpu family	: 6
+model		: 183
+model name	: 13th Gen Intel(R) Core(TM) i5-13600KF
+stepping	: 1
+microcode	: 0x133
+cpu MHz		: 3500.013
+cache size	: 24576 KB
+physical id	: 0
+siblings	: 20
+core id		: 26
+cpu cores	: 14
+apicid		: 52
+initial apicid	: 52
+fpu		: yes
+fpu_exception	: yes
+cpuid level	: 32
+wp		: yes
+flags		: fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush dts acpi mmx fxsr sse sse2 ss ht tm pbe syscall nx pdpe1gb rdtscp lm constant_tsc art arch_perfmon pebs bts rep_good nopl xtopology nonstop_tsc cpuid aperfmperf tsc_known_freq pni pclmulqdq dtes64 monitor ds_cpl vmx est tm2 ssse3 sdbg fma cx16 xtpr pdcm pcid sse4_1 sse4_2 x2apic movbe popcnt tsc_deadline_timer aes xsave avx f16c rdrand lahf_lm abm 3dnowprefetch cpuid_fault epb ssbd ibrs ibpb stibp ibrs_enhanced tpr_shadow flexpriority ept vpid ept_ad fsgsbase tsc_adjust bmi1 avx2 smep bmi2 erms invpcid rdseed adx smap clflushopt clwb intel_pt sha_ni xsaveopt xsavec xgetbv1 xsaves split_lock_detect user_shstk avx_vnni dtherm ida arat pln pts hwp hwp_notify hwp_act_window hwp_epp hwp_pkg_req hfi vnmi umip pku ospke waitpkg gfni vaes vpclmulqdq rdpid movdiri movdir64b fsrm md_clear serialize arch_lbr ibt flush_l1d arch_capabilities
+vmx flags	: vnmi preemption_timer posted_intr invvpid ept_x_only ept_ad ept_1gb flexpriority apicv tsc_offset vtpr mtf vapic ept vpid unrestricted_guest vapic_reg vid ple shadow_vmcs ept_violation_ve ept_mode_based_exec tsc_scaling usr_wait_pause
+bugs		: spectre_v1 spectre_v2 spec_store_bypass swapgs eibrs_pbrsb rfds bhi spectre_v2_user vmscape
+bogomips	: 6988.80
+clflush size	: 64
+cache_alignment	: 64
+address sizes	: 39 bits physical, 48 bits virtual
+power management:
+
+processor	: 15
+vendor_id	: GenuineIntel
+cpu family	: 6
+model		: 183
+model name	: 13th Gen Intel(R) Core(TM) i5-13600KF
+stepping	: 1
+microcode	: 0x133
+cpu MHz		: 3499.810
+cache size	: 24576 KB
+physical id	: 0
+siblings	: 20
+core id		: 27
+cpu cores	: 14
+apicid		: 54
+initial apicid	: 54
+fpu		: yes
+fpu_exception	: yes
+cpuid level	: 32
+wp		: yes
+flags		: fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush dts acpi mmx fxsr sse sse2 ss ht tm pbe syscall nx pdpe1gb rdtscp lm constant_tsc art arch_perfmon pebs bts rep_good nopl xtopology nonstop_tsc cpuid aperfmperf tsc_known_freq pni pclmulqdq dtes64 monitor ds_cpl vmx est tm2 ssse3 sdbg fma cx16 xtpr pdcm pcid sse4_1 sse4_2 x2apic movbe popcnt tsc_deadline_timer aes xsave avx f16c rdrand lahf_lm abm 3dnowprefetch cpuid_fault epb ssbd ibrs ibpb stibp ibrs_enhanced tpr_shadow flexpriority ept vpid ept_ad fsgsbase tsc_adjust bmi1 avx2 smep bmi2 erms invpcid rdseed adx smap clflushopt clwb intel_pt sha_ni xsaveopt xsavec xgetbv1 xsaves split_lock_detect user_shstk avx_vnni dtherm ida arat pln pts hwp hwp_notify hwp_act_window hwp_epp hwp_pkg_req hfi vnmi umip pku ospke waitpkg gfni vaes vpclmulqdq rdpid movdiri movdir64b fsrm md_clear serialize arch_lbr ibt flush_l1d arch_capabilities
+vmx flags	: vnmi preemption_timer posted_intr invvpid ept_x_only ept_ad ept_1gb flexpriority apicv tsc_offset vtpr mtf vapic ept vpid unrestricted_guest vapic_reg vid ple shadow_vmcs ept_violation_ve ept_mode_based_exec tsc_scaling usr_wait_pause
+bugs		: spectre_v1 spectre_v2 spec_store_bypass swapgs eibrs_pbrsb rfds bhi spectre_v2_user vmscape
+bogomips	: 6988.80
+clflush size	: 64
+cache_alignment	: 64
+address sizes	: 39 bits physical, 48 bits virtual
+power management:
+
+processor	: 16
+vendor_id	: GenuineIntel
+cpu family	: 6
+model		: 183
+model name	: 13th Gen Intel(R) Core(TM) i5-13600KF
+stepping	: 1
+microcode	: 0x133
+cpu MHz		: 3499.987
+cache size	: 24576 KB
+physical id	: 0
+siblings	: 20
+core id		: 28
+cpu cores	: 14
+apicid		: 56
+initial apicid	: 56
+fpu		: yes
+fpu_exception	: yes
+cpuid level	: 32
+wp		: yes
+flags		: fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush dts acpi mmx fxsr sse sse2 ss ht tm pbe syscall nx pdpe1gb rdtscp lm constant_tsc art arch_perfmon pebs bts rep_good nopl xtopology nonstop_tsc cpuid aperfmperf tsc_known_freq pni pclmulqdq dtes64 monitor ds_cpl vmx est tm2 ssse3 sdbg fma cx16 xtpr pdcm pcid sse4_1 sse4_2 x2apic movbe popcnt tsc_deadline_timer aes xsave avx f16c rdrand lahf_lm abm 3dnowprefetch cpuid_fault epb ssbd ibrs ibpb stibp ibrs_enhanced tpr_shadow flexpriority ept vpid ept_ad fsgsbase tsc_adjust bmi1 avx2 smep bmi2 erms invpcid rdseed adx smap clflushopt clwb intel_pt sha_ni xsaveopt xsavec xgetbv1 xsaves split_lock_detect user_shstk avx_vnni dtherm ida arat pln pts hwp hwp_notify hwp_act_window hwp_epp hwp_pkg_req hfi vnmi umip pku ospke waitpkg gfni vaes vpclmulqdq rdpid movdiri movdir64b fsrm md_clear serialize arch_lbr ibt flush_l1d arch_capabilities
+vmx flags	: vnmi preemption_timer posted_intr invvpid ept_x_only ept_ad ept_1gb flexpriority apicv tsc_offset vtpr mtf vapic ept vpid unrestricted_guest vapic_reg vid ple shadow_vmcs ept_violation_ve ept_mode_based_exec tsc_scaling usr_wait_pause
+bugs		: spectre_v1 spectre_v2 spec_store_bypass swapgs eibrs_pbrsb rfds bhi spectre_v2_user vmscape
+bogomips	: 6988.80
+clflush size	: 64
+cache_alignment	: 64
+address sizes	: 39 bits physical, 48 bits virtual
+power management:
+
+processor	: 17
+vendor_id	: GenuineIntel
+cpu family	: 6
+model		: 183
+model name	: 13th Gen Intel(R) Core(TM) i5-13600KF
+stepping	: 1
+microcode	: 0x133
+cpu MHz		: 3500.186
+cache size	: 24576 KB
+physical id	: 0
+siblings	: 20
+core id		: 29
+cpu cores	: 14
+apicid		: 58
+initial apicid	: 58
+fpu		: yes
+fpu_exception	: yes
+cpuid level	: 32
+wp		: yes
+flags		: fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush dts acpi mmx fxsr sse sse2 ss ht tm pbe syscall nx pdpe1gb rdtscp lm constant_tsc art arch_perfmon pebs bts rep_good nopl xtopology nonstop_tsc cpuid aperfmperf tsc_known_freq pni pclmulqdq dtes64 monitor ds_cpl vmx est tm2 ssse3 sdbg fma cx16 xtpr pdcm pcid sse4_1 sse4_2 x2apic movbe popcnt tsc_deadline_timer aes xsave avx f16c rdrand lahf_lm abm 3dnowprefetch cpuid_fault epb ssbd ibrs ibpb stibp ibrs_enhanced tpr_shadow flexpriority ept vpid ept_ad fsgsbase tsc_adjust bmi1 avx2 smep bmi2 erms invpcid rdseed adx smap clflushopt clwb intel_pt sha_ni xsaveopt xsavec xgetbv1 xsaves split_lock_detect user_shstk avx_vnni dtherm ida arat pln pts hwp hwp_notify hwp_act_window hwp_epp hwp_pkg_req hfi vnmi umip pku ospke waitpkg gfni vaes vpclmulqdq rdpid movdiri movdir64b fsrm md_clear serialize arch_lbr ibt flush_l1d arch_capabilities
+vmx flags	: vnmi preemption_timer posted_intr invvpid ept_x_only ept_ad ept_1gb flexpriority apicv tsc_offset vtpr mtf vapic ept vpid unrestricted_guest vapic_reg vid ple shadow_vmcs ept_violation_ve ept_mode_based_exec tsc_scaling usr_wait_pause
+bugs		: spectre_v1 spectre_v2 spec_store_bypass swapgs eibrs_pbrsb rfds bhi spectre_v2_user vmscape
+bogomips	: 6988.80
+clflush size	: 64
+cache_alignment	: 64
+address sizes	: 39 bits physical, 48 bits virtual
+power management:
+
+processor	: 18
+vendor_id	: GenuineIntel
+cpu family	: 6
+model		: 183
+model name	: 13th Gen Intel(R) Core(TM) i5-13600KF
+stepping	: 1
+microcode	: 0x133
+cpu MHz		: 3500.080
+cache size	: 24576 KB
+physical id	: 0
+siblings	: 20
+core id		: 30
+cpu cores	: 14
+apicid		: 60
+initial apicid	: 60
+fpu		: yes
+fpu_exception	: yes
+cpuid level	: 32
+wp		: yes
+flags		: fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush dts acpi mmx fxsr sse sse2 ss ht tm pbe syscall nx pdpe1gb rdtscp lm constant_tsc art arch_perfmon pebs bts rep_good nopl xtopology nonstop_tsc cpuid aperfmperf tsc_known_freq pni pclmulqdq dtes64 monitor ds_cpl vmx est tm2 ssse3 sdbg fma cx16 xtpr pdcm pcid sse4_1 sse4_2 x2apic movbe popcnt tsc_deadline_timer aes xsave avx f16c rdrand lahf_lm abm 3dnowprefetch cpuid_fault epb ssbd ibrs ibpb stibp ibrs_enhanced tpr_shadow flexpriority ept vpid ept_ad fsgsbase tsc_adjust bmi1 avx2 smep bmi2 erms invpcid rdseed adx smap clflushopt clwb intel_pt sha_ni xsaveopt xsavec xgetbv1 xsaves split_lock_detect user_shstk avx_vnni dtherm ida arat pln pts hwp hwp_notify hwp_act_window hwp_epp hwp_pkg_req hfi vnmi umip pku ospke waitpkg gfni vaes vpclmulqdq rdpid movdiri movdir64b fsrm md_clear serialize arch_lbr ibt flush_l1d arch_capabilities
+vmx flags	: vnmi preemption_timer posted_intr invvpid ept_x_only ept_ad ept_1gb flexpriority apicv tsc_offset vtpr mtf vapic ept vpid unrestricted_guest vapic_reg vid ple shadow_vmcs ept_violation_ve ept_mode_based_exec tsc_scaling usr_wait_pause
+bugs		: spectre_v1 spectre_v2 spec_store_bypass swapgs eibrs_pbrsb rfds bhi spectre_v2_user vmscape
+bogomips	: 6988.80
+clflush size	: 64
+cache_alignment	: 64
+address sizes	: 39 bits physical, 48 bits virtual
+power management:
+
+processor	: 19
+vendor_id	: GenuineIntel
+cpu family	: 6
+model		: 183
+model name	: 13th Gen Intel(R) Core(TM) i5-13600KF
+stepping	: 1
+microcode	: 0x133
+cpu MHz		: 3499.918
+cache size	: 24576 KB
+physical id	: 0
+siblings	: 20
+core id		: 31
+cpu cores	: 14
+apicid		: 62
+initial apicid	: 62
+fpu		: yes
+fpu_exception	: yes
+cpuid level	: 32
+wp		: yes
+flags		: fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush dts acpi mmx fxsr sse sse2 ss ht tm pbe syscall nx pdpe1gb rdtscp lm constant_tsc art arch_perfmon pebs bts rep_good nopl xtopology nonstop_tsc cpuid aperfmperf tsc_known_freq pni pclmulqdq dtes64 monitor ds_cpl vmx est tm2 ssse3 sdbg fma cx16 xtpr pdcm pcid sse4_1 sse4_2 x2apic movbe popcnt tsc_deadline_timer aes xsave avx f16c rdrand lahf_lm abm 3dnowprefetch cpuid_fault epb ssbd ibrs ibpb stibp ibrs_enhanced tpr_shadow flexpriority ept vpid ept_ad fsgsbase tsc_adjust bmi1 avx2 smep bmi2 erms invpcid rdseed adx smap clflushopt clwb intel_pt sha_ni xsaveopt xsavec xgetbv1 xsaves split_lock_detect user_shstk avx_vnni dtherm ida arat pln pts hwp hwp_notify hwp_act_window hwp_epp hwp_pkg_req hfi vnmi umip pku ospke waitpkg gfni vaes vpclmulqdq rdpid movdiri movdir64b fsrm md_clear serialize arch_lbr ibt flush_l1d arch_capabilities
+vmx flags	: vnmi preemption_timer posted_intr invvpid ept_x_only ept_ad ept_1gb flexpriority apicv tsc_offset vtpr mtf vapic ept vpid unrestricted_guest vapic_reg vid ple shadow_vmcs ept_violation_ve ept_mode_based_exec tsc_scaling usr_wait_pause
+bugs		: spectre_v1 spectre_v2 spec_store_bypass swapgs eibrs_pbrsb rfds bhi spectre_v2_user vmscape
+bogomips	: 6988.80
+clflush size	: 64
+cache_alignment	: 64
+address sizes	: 39 bits physical, 48 bits virtual
+power management:
+
+
+Online cpus: 0-19
+Offline cpus: 
+BIOS frequency limitation: <Not Available>
+Frequency switch latency (ns): 0
+Available cpu frequencies: <Not Available>
+Current governor: powersave
+Core performance/turbo boost: <Not Available>
+
+Memory: 4k page, physical 65665044k(6836884k free), swap 33554428k(17618912k free)
+Page Sizes: 4k
+
+vm_info: OpenJDK 64-Bit Server VM (21.0.13.1+2-1-26.04.1-Ubuntu) for linux-amd64 JRE (21.0.13.1+2-1-26.04.1-Ubuntu), built on 2026-11-18T05:03:39Z by "buildd" with gcc 15.2.0
+
+END.

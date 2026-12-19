@@ -1,0 +1,12 @@
+#!/bin/sh
+# glm-5.4-low-java launcher: self-contained jlink runtime, tuned for the 1 GiB / 120 s CPU sandbox.
+DIR=$(cd "$(dirname "$0")" && pwd)
+# glibc reserves a 64 MB malloc arena per thread; cap them so the JVM fits in the 1 GiB address-space rlimit
+export MALLOC_ARENA_MAX=2
+exec "$DIR/runtime/bin/java" \
+  -XX:SharedArchiveFile="$DIR/app.jsa" -Xshare:auto \
+  -XX:+UseSerialGC -Xms48m -Xmx256m -Xss1m \
+  -XX:CompressedClassSpaceSize=32m -XX:MaxMetaspaceSize=64m \
+  -XX:ReservedCodeCacheSize=32m -XX:-UsePerfData \
+  -XX:+ExitOnOutOfMemoryError \
+  -jar "$DIR/app.jar" "$@"

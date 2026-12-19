@@ -1,0 +1,102 @@
+{
+  "engines": {
+    "qwen4-ub-iq4_xs-high-go": {
+      "cmd": [
+        "./engine",
+        "--budget-ms",
+        "900"
+      ],
+      "dir": "engines/qwen4-ub-iq4_xs-high-go",
+      "timeout": 12
+    },
+    "qwen4-ub-iq4_xs-high-ts": {
+      "cmd": [
+        "bun",
+        "engine.ts"
+      ],
+      "dir": "engines/qwen4-ub-iq4_xs-high-ts",
+      "timeout": 12,
+      "sandbox": false,
+      "as_bytes": 4294967296,
+      "nproc": 8192
+    },
+    "qwen4-ub-iq4_xs-xhigh-rust": {
+      "cmd": [
+        "./engine"
+      ],
+      "dir": "engines/qwen4-ub-iq4_xs-xhigh-rust",
+      "timeout": 12
+    },
+    "qwen4-ub-iq4_xs-high-rust": {
+      "cmd": [
+        "./engine",
+        "--budget-ms",
+        "900"
+      ],
+      "dir": "engines/qwen4-ub-iq4_xs-high-rust",
+      "timeout": 12
+    },
+    "ember-1.1-max-rust": {
+      "cmd": [
+        "./engine"
+      ],
+      "dir": "engines/ember-1.1-max-rust",
+      "timeout": 1,
+      "sandbox": true
+    },
+    "glm-5.4-low-rust": {
+      "cmd": [
+        "./engine"
+      ],
+      "dir": "engines/glm-5.4-low-rust",
+      "timeout": 1
+    },
+    "sandbox_demo": {
+      "cmd": [
+        "python3",
+        "engine.py"
+      ],
+      "dir": "engines/external_demo",
+      "timeout": 1
+    },
+    "glm-5.4-low-go": {
+      "cmd": [
+        "./engine"
+      ],
+      "dir": "engines/glm-5.4-low-go",
+      "timeout": 1
+    },
+    "glm-5.4-low-ts": {
+      "cmd": [
+        "./engine"
+      ],
+      "dir": "engines/glm-5.4-low-ts",
+      "timeout": 1,
+      "sandbox": true
+    },
+    "glm-5.4-low-c": {
+      "cmd": [
+        "./engine"
+      ],
+      "dir": "engines/glm-5.4-low-c",
+      "timeout": 1
+    },
+    "glm-5.4-low-java": {
+      "cmd": [
+        "./engine"
+      ],
+      "dir": "engines/glm-5.4-low-java",
+      "timeout": 1
+    },
+    "qwen4-ub-iq4_xs-high-cpp": {
+      "cmd": [
+        "./engine",
+        "--budget-ms",
+        "900"
+      ],
+      "dir": "engines/qwen4-ub-iq4_xs-high-cpp",
+      "timeout": 12,
+      "sandbox": true
+    }
+  }
+}

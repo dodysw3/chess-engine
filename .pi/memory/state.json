@@ -1,0 +1,387 @@
+{
+  "__project__": {
+    "storeVersion": 3,
+    "usage": {
+      "memories/engine-anti-cheat-isolation.md": {
+        "lastUsedAt": "2026-12-19T02:02:38.866Z",
+        "injected": 2,
+        "recalled": 3
+      },
+      "memories/engine-battle-goal.md": {
+        "lastUsedAt": "2026-12-19T02:02:38.866Z",
+        "injected": 4,
+        "recalled": 4
+      },
+      "memories/chess-api-scope.md": {
+        "lastUsedAt": "2026-12-19T02:02:38.866Z",
+        "injected": 4,
+        "recalled": 4
+      },
+      "memories/color-scoped-session-tokens.md": {
+        "lastUsedAt": "2026-12-18T17:08:58.474Z",
+        "injected": 1,
+        "recalled": 1
+      },
+      "memories/server-now-uses-the-websockets-library-for-live-push-on-po.md": {
+        "lastUsedAt": "2026-12-18T14:49:35.513Z",
+        "injected": 6
+      },
+      "memories/engine-has-no-draw-termination-rules.md": {
+        "lastUsedAt": "2026-12-19T02:16:59.243Z",
+        "injected": 12
+      },
+      "memories/dev-server-port-usage.md": {
+        "lastUsedAt": "2026-12-18T15:11:44.453Z",
+        "injected": 4
+      },
+      "memories/polling-over-websocket.md": {
+        "lastUsedAt": "2026-12-18T11:47:21.042Z",
+        "injected": 1
+      },
+      "memories/server-state-persistence.md": {
+        "lastUsedAt": "2026-12-18T20:17:46.217Z",
+        "injected": 9,
+        "recalled": 2
+      },
+      "memories/ui-move-list-under-boards.md": {
+        "lastUsedAt": "2026-12-18T20:17:46.217Z",
+        "injected": 9
+      },
+      "memories/ui-end-state-after-final-move.md": {
+        "lastUsedAt": "2026-12-19T02:00:18.034Z",
+        "injected": 10,
+        "recalled": 2
+      },
+      "memories/ui-move-animation-and-queue.md": {
+        "lastUsedAt": "2026-12-19T02:00:18.034Z",
+        "injected": 9,
+        "recalled": 1
+      },
+      "memories/history-view-is-pinned-grid-card-not-modal.md": {
+        "lastUsedAt": "2026-12-18T20:17:46.217Z",
+        "injected": 9,
+        "recalled": 1
+      },
+      "memories/rule-when-a-game-is-played-it-must-go-through-the-server.md": {
+        "lastUsedAt": "2026-12-19T02:01:15.282Z",
+        "injected": 10,
+        "recalled": 3
+      },
+      "memories/ui-history-delete-sort-pagination.md": {
+        "lastUsedAt": "2026-12-19T02:00:18.034Z",
+        "injected": 5,
+        "recalled": 2
+      },
+      "memories/ui-autoplay-move-indicator-and-controls.md": {
+        "lastUsedAt": "2026-12-19T02:00:18.034Z",
+        "injected": 5,
+        "recalled": 2
+      },
+      "memories/player-names-default-to-engine-name.md": {
+        "lastUsedAt": "2026-12-19T02:02:38.866Z",
+        "injected": 4,
+        "recalled": 4
+      },
+      "memories/ui-result-shows-end-reason.md": {
+        "lastUsedAt": "2026-12-19T02:02:38.866Z",
+        "injected": 3,
+        "recalled": 4
+      },
+      "memories/rejected-move-retry-policy.md": {
+        "lastUsedAt": "2026-12-19T02:16:59.243Z",
+        "injected": 10
+      },
+      "memories/single-server-instance-for-records.md": {
+        "lastUsedAt": "2026-12-18T17:08:50.742Z",
+        "injected": 10,
+        "recalled": 1
+      },
+      "memories/elo-script.md": {
+        "lastUsedAt": "2026-12-18T17:08:50.742Z",
+        "injected": 10,
+        "recalled": 1
+      },
+      "memories/server-live-push-websockets.md": {
+        "lastUsedAt": "2026-12-18T17:08:50.742Z",
+        "injected": 9,
+        "recalled": 1
+      },
+      "memories/doc-style-preference-user-2026-12-18-write-only-the-late.md": {
+        "lastUsedAt": "2026-12-18T17:25:32.434Z",
+        "injected": 11
+      },
+      "memories/external-engines-any-language-processes-registered-in-repo.md": {
+        "lastUsedAt": "2026-12-19T02:02:38.866Z",
+        "injected": 8,
+        "recalled": 2
+      },
+      "memories/rust-engine-qwen4-ub-iq4-xs-xhigh-rust-lives-in-engines-qwen.md": {
+        "lastUsedAt": "2026-12-18T17:25:32.434Z",
+        "injected": 8
+      },
+      "memories/rust-engine-high-search-budget.md": {
+        "lastUsedAt": "2026-12-18T17:08:58.474Z",
+        "recalled": 2
+      },
+      "memories/rust-engine-static-linking.md": {
+        "lastUsedAt": "2026-12-19T02:02:38.866Z",
+        "recalled": 2
+      },
+      "memories/battles-spawn-api.md": {
+        "lastUsedAt": "2026-12-18T17:08:50.742Z",
+        "recalled": 2
+      },
+      "memories/engines-md-gap-server-integration.md": {
+        "lastUsedAt": "2026-12-18T17:08:58.474Z",
+        "recalled": 2
+      },
+      "memories/engine-qwen4-ub-iq4-xs-high-gm-renamed-to-qwen4-ub-iq4-xs-hi.md": {
+        "lastUsedAt": "2026-12-18T17:25:32.434Z",
+        "injected": 4,
+        "recalled": 1
+      },
+      "memories/ts-engine-qwen4-ub-iq4-xs-high-ts-lives-in-engines-qwen4-ub.md": {
+        "lastUsedAt": "2026-12-18T17:25:32.434Z",
+        "injected": 3
+      },
+      "memories/elo-xhigh-rust-1583-measured.md": {
+        "lastUsedAt": "2026-12-19T01:21:17.686Z",
+        "recalled": 1,
+        "injected": 1
+      },
+      "memories/elo-high-rust-1462-measured.md": {
+        "lastUsedAt": "2026-12-19T01:21:17.686Z",
+        "recalled": 1,
+        "injected": 1
+      },
+      "memories/elo-gpt-6-3-astra-low-rust.md": {
+        "lastUsedAt": "2026-12-19T02:16:59.243Z",
+        "injected": 8
+      },
+      "memories/elo-ts-engine-1710-measured.md": {
+        "lastUsedAt": "2026-12-19T02:16:59.243Z",
+        "injected": 8
+      },
+      "memories/external-engine-protocol-quirk-engines-battle-py-board-to-f.md": {
+        "lastUsedAt": "2026-12-19T02:02:38.866Z",
+        "injected": 1,
+        "recalled": 3
+      },
+      "memories/chess-engine-battle-runner-a-parallel-session-set-engines-b.md": {
+        "lastUsedAt": "2026-12-19T01:21:17.686Z",
+        "injected": 1
+      },
+      "memories/do-not-run-the-full-pytest-suite-or-tests-test-time-limit-py.md": {
+        "lastUsedAt": "2026-12-19T02:16:59.243Z",
+        "injected": 7,
+        "verifiedAt": "2026-12-19T02:09:17.985Z",
+        "stale": false
+      },
+      "memories/gpt-6-3-astra-low-py-strength.md": {
+        "lastUsedAt": "2026-12-19T02:16:59.243Z",
+        "injected": 7
+      },
+      "memories/engine-llm-comparison.md": {
+        "lastUsedAt": "2026-12-19T02:02:38.866Z",
+        "recalled": 3
+      },
+      "memories/cpp-engine-qwen4-ub-iq4-xs-high-cpp.md": {
+        "lastUsedAt": "2026-12-19T02:02:38.866Z",
+        "recalled": 2
+      }
+    },
+    "memSnapshot": {
+      "memories/battles-spawn-api.md": "aae1b9d08083131775b30fef1cc251775ccc76b4bf9445f81adbce39dd915310",
+      "memories/c-engine-qwen4-ub-iq4-xs-high-c.md": "bad8e6ec0a69c7a786a391a12876761faeec69e59ad3b6cdea9b09b5f049f2d2",
+      "memories/chess-api-scope.md": "6c5539b7971256e69652b7ce4d39aeb4319158c248153bf7c5237c8900d7a3bb",
+      "memories/chess-engine-battle-runner-a-parallel-session-set-engines-b.md": "35d7ce4fc163277de3575bcd8e0d4264e3b6eabd51593dbe7bdbc377f9c0898e",
+      "memories/color-scoped-session-tokens.md": "c2290d5352d48b410a8a1cf152afe4975a91b8d135862d91a42e9005d873cce2",
+      "memories/cpp-engine-qwen4-ub-iq4-xs-high-cpp.md": "18d8190831cc654ca6095d026a22d2fadf491c5a8ac302228d71ce4742f71f66",
+      "memories/dev-server-port-usage.md": "15151069f1cfbd25cbc674eee55ddf8d22c905a2a5bd1ed18cd17d207330921f",
+      "memories/do-not-run-the-full-pytest-suite-or-tests-test-time-limit-py.md": "8fe2e53a33944865ab12d2c704f2a9e5a7c92916caae0e0a1dc14163558bf731",
+      "memories/doc-style-preference-user-2026-12-18-write-only-the-late.md": "cb81a85ec406dbde22e49049cff2a36d7523d517be0c362820e99e4e2544c45b",
+      "memories/elo-gpt-6-3-astra-low-rust.md": "be10d88260bf406ac154525965862476c57a3592f586eda6fe45ccf949af9126",
+      "memories/elo-high-rust-1462-measured.md": "ded08eca25afb6bda24cc79d5f09ae5414d7ff4d630157523b3f2ad9be74fe01",
+      "memories/elo-rules-games-with-end-reason-engine-error-are-invalid.md": "4415fd9f89fb91a63600faa9d15e527a1c132436382d4ee1834b02a05182c34a",
+      "memories/elo-script.md": "f884d145f4ed952ade06b6c1d3f8e2ccd4f83a8a0246c2c40aa06c8a45c18a37",
+      "memories/elo-ts-engine-1710-measured.md": "cd6ed891c3f0b54f442caac0778cbc8d2ca89756f6816405351b9ef5d0cc0b79",
+      "memories/elo-xhigh-rust-1583-measured.md": "c37b69dde921acf7317de40144a508aa90ee5a47fdf06c311a23995805ed6bed",
+      "memories/engine-anti-cheat-isolation.md": "c39b117e99d68bcd7f8e728ad08207ac827199397f9e5e4b38a8b6da90ea032e",
+      "memories/engine-battle-goal.md": "734aa1a8df1adfd83ae9d75b34bf1f53a60640a5a58f418d44e3cd0599788f98",
+      "memories/engine-has-no-draw-termination-rules.md": "df33745e7302df16083da6f8b04955bbb7d0f1d551f33fa9bfe11852cb0899e8",
+      "memories/engine-llm-comparison.md": "47886f61fec85eda0955d8831d00fb7e13263a5aa0d59b1ea60ef6f5265e538c",
+      "memories/engine-qwen4-ub-iq4-xs-high-gm-renamed-to-qwen4-ub-iq4-xs-hi.md": "840dd7defd4b49d2eef5b4c10933d303274dd095c60d07d1e45c45465838f3ed",
+      "memories/engines-md-gap-server-integration.md": "1e9ce70ef3b115d1a116ea43337342da77c867732323c647ad5f11fe9fa52038",
+      "memories/external-engine-protocol-quirk-engines-battle-py-board-to-f.md": "94e80e68682e0c7005408229efbbe977fb41ccb817ca48c7c5557cf5377ef5b4",
+      "memories/external-engines-any-language-processes-registered-in-repo.md": "eb26c6b34f975a2764898fa94d53cac0437fa2bc7753aa6d9aaaf8c9c39828c2",
+      "memories/gpt-6-3-astra-low-py-strength.md": "5f8ec2d1691bb15b40185c3e72e96b904ebb3267085b1db7e3db6da557a9c6a1",
+      "memories/gpt-6-3-astra-low-ts-strength.md": "7be7ac97ad6e9967a407f3eac137a790cb5b7e5e6d24405d9d69ffa3724640f5",
+      "memories/history-view-is-pinned-grid-card-not-modal.md": "599cfc46ccc03952983f82e5340fe7cb465a02cd0b5ebfcbfa173a9fc9d7fe92",
+      "memories/java-engine-batch-job-errored-length-truncation.md": "59f5cf9bd28c24d5175e905cb661406a537151151c67619e517e5e40322ba6b1",
+      "memories/player-names-default-to-engine-name.md": "71615a860458981c3d4c7015ed9728626fa18e676847f72f4ea4118d5200dc00",
+      "memories/rejected-move-retry-policy.md": "ef35d9f5a26d3470c6608ad998ea3a3e379e815c7b77a7eac71143ed39168799",
+      "memories/rule-when-a-game-is-played-it-must-go-through-the-server.md": "601f5db40b8b2bb28dc7080ca14524c5933dfd0ae4d681e1852dc0fd8ecf4843",
+      "memories/rust-engine-high-search-budget.md": "5b13eb6ce6cf086afebd7b9f40566b15942ef4af785de59d5a919d53d3e8041b",
+      "memories/rust-engine-qwen4-ub-iq4-xs-high-rust-move-budget-is-parame.md": "70ac8ae4aff42c5e913f483cfc87658ef42f562993b44fe1f56d37b5fa45606d",
+      "memories/rust-engine-qwen4-ub-iq4-xs-xhigh-rust-lives-in-engines-qwen.md": "e317eeded07be1e856390c913b4abf49d58f52248baca14928d61f8a7a6dab34",
+      "memories/rust-engine-static-linking.md": "2cbaa5f87a290cad25fa049171204eee379f0aafc837fac719c004a19c11d985",
+      "memories/server-live-push-websockets.md": "d72fb88936e2e8874d4bb810905e06fe9b6577cc390fcf38de0b752096483f6b",
+      "memories/server-state-persistence.md": "f2f0bf4d30da3352bf405de64770b121dd9c85abb408a6375d1fcf9b55a649e0",
+      "memories/single-server-instance-for-records.md": "a1b05537523a9916dd5095a83d472a24223aec0d8a07e50097a3ff3f8a1d882d",
+      "memories/ts-engine-qwen4-ub-iq4-xs-high-ts-lives-in-engines-qwen4-ub.md": "4ae5ce6a8c9928a77028c04bf25f2fab7e218eedbd649b8b43570bbe8885536f",
+      "memories/ui-autoplay-move-indicator-and-controls.md": "528264272e2ed300ed61d4b7e0e4767e456d45ae4fddab057ceb500d0c2e9386",
+      "memories/ui-end-state-after-final-move.md": "fdcae6f84841b26450554b7af88bb9ea69f4dbd240de11ab329eb8609ecd20ff",
+      "memories/ui-history-delete-sort-pagination.md": "ede7c868ee9d7ca9002b561ee3126cacf4ee643c2788cf0c830ebcf363fe95e7",
+      "memories/ui-move-animation-and-queue.md": "06716a250dd099dd0e1753721b302e3e9d7a13ee97095f32ffed5c79f94f9582",
+      "memories/ui-move-list-under-boards.md": "949099a3bbd6985216371fad0e305fb249f3d78e7854e525907ce2811f951e4c",
+      "memories/ui-result-shows-end-reason.md": "60c4f0df69309c9dc20262c54dac56aa240b54b5ec1081a6b6b1df07b0758c3f",
+      "memories/ui-score-uses-server-eval-not-material.md": "bba1084097209d9f97eb94eca90a65df7c64a24a9ec5fb4921aaddeb4fdea290",
+      "memories/watch-page-no-store-cache-control.md": "5a40a9a2800ea4d33d72c7719567075754c6fd331a2cc86c531385a79594b023"
+    },
+    "pendingPromotions": [
+      {
+        "sessionId": "01a28be2-9588-7625-b226-cfd816b7861c",
+        "extractedAt": "2026-12-19T01:54:40.541Z",
+        "files": [
+          "memories/engine-llm-comparison.md"
+        ]
+      }
+    ],
+    "lastDreamAt": "2026-12-18T14:58:13.073Z"
+  },
+  "01a288bb-e0d1-77a8-b472-0bccce79056f": {
+    "failures": 0,
+    "disabled": false,
+    "lastLeafId": "aed225a3"
+  },
+  "01a288e9-ba52-77a8-b472-0be3891825ed": {
+    "failures": 0,
+    "disabled": false,
+    "lastLeafId": "ab4fe259"
+  },
+  "01a288f9-32e4-77a8-b472-0bf1443de111": {
+    "failures": 0,
+    "disabled": false,
+    "lastLeafId": "bb7eadef"
+  },
+  "01a28905-5c19-77a8-b472-0c05bac17f6e": {
+    "failures": 0,
+    "disabled": false,
+    "lastLeafId": "bdcd36f0"
+  },
+  "01a2898c-d93b-77a8-b472-0c37b0a71cd5": {
+    "failures": 0,
+    "disabled": false,
+    "lastLeafId": "835a7620"
+  },
+  "01a28997-f7c6-77a8-b472-0c433739aa64": {
+    "failures": 0,
+    "disabled": false,
+    "lastLeafId": "a5e23ea3"
+  },
+  "01a2899a-017d-77a8-b472-0c47a3ea8bd1": {
+    "failures": 0,
+    "disabled": false,
+    "lastLeafId": "23c813a4"
+  },
+  "01a289a1-138e-77a8-b472-0c56efdd4682": {
+    "failures": 0,
+    "disabled": false,
+    "lastLeafId": "485bb931"
+  },
+  "01a289ad-5e73-77a8-b472-0c5d5479f887": {
+    "failures": 0,
+    "disabled": false,
+    "lastLeafId": "b15a1c0f"
+  },
+  "01a289b4-f6d1-77a8-b472-0c66f54c2071": {
+    "failures": 0,
+    "disabled": false,
+    "lastLeafId": "e50ef1c7"
+  },
+  "01a289bd-7e07-77a8-b472-0c70cb56a2e5": {
+    "failures": 0,
+    "disabled": false,
+    "lastLeafId": "fe1f904e"
+  },
+  "01a289db-957d-7600-9b85-e28147ccbbb7": {
+    "failures": 0,
+    "disabled": false,
+    "lastLeafId": "3e1c351c"
+  },
+  "01a289ef-b65f-77a8-b472-0c7501d23f15": {
+    "failures": 0,
+    "disabled": false,
+    "lastLeafId": "ac0183d0"
+  },
+  "01a289bf-f6e8-71e8-bf0c-35be1f0cae78": {
+    "failures": 0,
+    "disabled": false,
+    "lastLeafId": "395572ff"
+  },
+  "01a28a21-0c8a-7600-9b85-e28b5a14c6e9": {
+    "failures": 0,
+    "disabled": false,
+    "lastLeafId": "09990d06"
+  },
+  "01a28a59-b37e-717c-b2d6-1aaa0c52dd13": {
+    "failures": 1,
+    "disabled": false,
+    "nextRetryAt": "2026-12-18T18:19:37.053Z"
+  },
+  "01a28a64-d244-7049-928c-bc0a60d17120": {
+    "failures": 0,
+    "disabled": false,
+    "lastLeafId": "9f2611d1"
+  },
+  "01a28a73-3245-7625-b226-cfd20fcda359": {
+    "failures": 0,
+    "disabled": false,
+    "lastLeafId": "62462c36"
+  },
+  "01a28a77-44bc-7049-928c-bc1103cf1ecd": {
+    "failures": 0,
+    "disabled": false,
+    "lastLeafId": "2d9c6234"
+  },
+  "01a28a5f-b2da-717c-b2d6-1aae237c99e1": {
+    "failures": 1,
+    "disabled": false,
+    "nextRetryAt": "2026-12-18T19:14:34.170Z"
+  },
+  "01a28a93-1b22-717c-b2d6-1ab2d70f11ce": {
+    "failures": 0,
+    "disabled": false,
+    "lastLeafId": "804c9567"
+  },
+  "01a28a59-295e-7600-9b85-e2923f61fa1b": {
+    "failures": 0,
+    "disabled": false,
+    "lastLeafId": "9ca8d4fc"
+  },
+  "01a28a2e-4b52-71e8-bf0c-35d6c6a9122f": {
+    "failures": 0,
+    "disabled": false,
+    "lastLeafId": "700743a6"
+  },
+  "01a28acd-88bb-71e8-bf0c-35f436f5c3aa": {
+    "failures": 0,
+    "disabled": false,
+    "lastLeafId": "ea96425f"
+  },
+  "01a28be2-9588-7625-b226-cfd816b7861c": {
+    "failures": 0,
+    "disabled": false,
+    "lastLeafId": "498d8379"
+  },
+  "01a28c07-e064-71e8-bf0c-35ff30df8e26": {
+    "failures": 0,
+    "disabled": false,
+    "lastLeafId": "37dc0a45"
+  },
+  "01a28c08-d788-71e8-bf0c-360239da6c25": {
+    "failures": 0,
+    "disabled": false,
+    "lastLeafId": "26d90253"
+  }
+}

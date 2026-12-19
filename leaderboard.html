@@ -1,0 +1,53 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Engine ELO Leaderboard</title>
+<style>
+  :root { color-scheme: dark; }
+  body { font-family: system-ui, sans-serif; background: #14161a; color: #e8e6e3;
+         margin: 0; padding: 2rem; }
+  h1 { font-size: 1.4rem; margin: 0 0 .25rem; }
+  .sub { color: #9a958c; font-size: .85rem; margin-bottom: 1.25rem; }
+  .sub a { color: #7fb2e5; text-decoration: none; }
+  table { border-collapse: collapse; width: 100%; max-width: 760px; }
+  th, td { padding: .5rem .75rem; text-align: right; border-bottom: 1px solid #2a2d33; }
+  th { color: #9a958c; font-weight: 600; font-size: .8rem; text-transform: uppercase;
+       letter-spacing: .05em; }
+  th:first-child, td:first-child { text-align: center; width: 3rem; }
+  th:nth-child(2), td:nth-child(2) { text-align: left; }
+  tr:nth-child(1) td { color: #ffd76a; }
+  tr:nth-child(2) td { color: #cfd4da; }
+  tr:nth-child(3) td { color: #d9a066; }
+  td.rating { font-weight: 700; }
+  .skipped { color: #9a958c; font-size: .8rem; margin-top: 1rem; }
+</style>
+</head>
+<body>
+<h1>Engine ELO Leaderboard</h1>
+<div class="sub">Ratings from completed games (K=32, base 1500). Auto-refreshes every 10 s.
+&nbsp;·&nbsp; <a href="/watch">watch</a> &nbsp;·&nbsp; <a href="/docs">API docs</a></div>
+<table>
+  <thead><tr><th>#</th><th>Engine</th><th>Rating</th><th>Games</th>
+  <th>W</th><th>D</th><th>L</th><th>Score%</th></tr></thead>
+  <tbody id="rows"></tbody>
+</table>
+<div class="skipped" id="skipped"></div>
+<script>
+async function load() {
+  try {
+    const r = await fetch("/elo");
+    const { ratings, skipped } = await r.json();
+    document.getElementById("rows").innerHTML = ratings.map((x, i) =>
+      `<tr><td>${i + 1}</td><td>${x.engine}</td><td class="rating">${x.rating}</td>` +
+      `<td>${x.games}</td><td>${x.wins}</td><td>${x.draws}</td><td>${x.losses}</td>` +
+      `<td>${x.score_pct == null ? "-" : x.score_pct.toFixed(1)}</td></tr>`).join("");
+    document.getElementById("skipped").textContent =
+      skipped ? `(${skipped} unfinished/invalid games skipped)` : "";
+  } catch (e) { /* keep last good table */ }
+}
+load();
+setInterval(load, 10000);
+</script>
+</body>
+</html>

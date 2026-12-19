@@ -1,0 +1,428 @@
+openapi: 3.1.0
+info:
+  title: Chess API
+  version: 1.0.0
+  description: >
+    Minimal standard REST API for chess games. All games are identified by an
+    opaque session id. Board state is returned as both FEN and a 64-square
+    array. Errors use a single envelope: {"error": {"code", "message"}}.
+
+    Creating a game mints two color-scoped session tokens (white and black).
+    Hand each player their own token: state-changing calls (move, undo,
+    resign) require the X-Session-Token header, and the server enforces that
+    the token's color is the side to move. Board reads are public.
+  license:
+    name: MIT
+servers:
+  - url: /
+    description: This server
+tags:
+  - name: games
+    description: Game lifecycle, moves, and state
+  - name: introspection
+    description: Self-describing API metadata
+
+paths:
+  /games:
+    post:
+      tags: [games]
+      operationId: createGame
+      summary: Initiate a new game
+      description: >
+        Creates a game and returns its session id and initial board state.
+        Optionally pass "time_limit" (seconds) to cap the game: once the
+        deadline passes the game becomes a winner-less draw.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewGame'
+      responses:
+        '201':
+          description: >
+            Game created, with one session token per color. Give the white
+            player their url, the black player theirs.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Game'
+                  - type: object
+                    required: [sessions]
+                    properties:
+                      sessions:
+                        type: object
+                        required: [white, black]
+                        properties:
+                          white:
+                            $ref: '#/components/schemas/Session'
+                          black:
+                            $ref: '#/components/schemas/Session'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /games/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [games]
+      operationId: getGame
+      summary: Read board state
+      responses:
+        '200':
+          description: Current game state.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Game'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags: [games]
+      operationId: deleteGame
+      summary: End and remove a game
+      responses:
+        '204':
+          description: Game deleted.
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /games/{id}/moves:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+      - $ref: '#/components/parameters/SessionToken'
+    post:
+      tags: [games]
+      operationId: makeMove
+      summary: Make a move
+      description: >
+        Applies a move given either as SAN ("Nf3", "exd5", "O-O") or as
+        from/to squares in algebraic notation ("e2", "e4"). Exactly one
+        representation must be supplied. Promotion is required for pawns
+        reaching the last rank (e.g. "promotion": "q").
+
+        The session token in X-Session-Token fixes the mover's color; a move
+        by the wrong color is rejected with 403 not_your_color, and moving
+        out of turn with 409 not_your_turn.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Move'
+      responses:
+        '200':
+          description: Move applied; returns the updated game.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Game'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '403':
+          description: Token color does not match the side to move.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Move rejected (illegal or game over).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    get:
+      tags: [games]
+      operationId: listMoves
+      summary: Read move history
+      responses:
+        '200':
+          description: Ordered move list.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [moves]
+                properties:
+                  moves:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/MoveRecord'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /games/{id}/legal-moves:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [games]
+      operationId: getLegalMoves
+      summary: List legal moves for the side to move
+      parameters:
+        - name: square
+          in: query
+          description: Restrict to moves of the piece on this square (e.g. "e2").
+          schema:
+            type: string
+            pattern: '^[a-h][1-8]$'
+      responses:
+        '200':
+          description: Legal moves.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [moves]
+                properties:
+                  moves:
+                    type: array
+                    items:
+                      type: string
+                    description: SAN strings of all legal moves.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /games/{id}/undo:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+      - $ref: '#/components/parameters/SessionToken'
+    post:
+      tags: [games]
+      operationId: undoMove
+      summary: Undo the last move
+      responses:
+        '200':
+          description: Move undone; returns updated game.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Game'
+        '409':
+          description: No moves to undo.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /games/{id}/resign:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+      - $ref: '#/components/parameters/SessionToken'
+    post:
+      tags: [games]
+      operationId: resign
+      summary: Resign the game
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                side:
+                  type: string
+                  enum: [white, black]
+                  description: Which side resigns. Defaults to the side to move.
+      responses:
+        '200':
+          description: Game resigned; returns final game.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Game'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /openapi.json:
+    get:
+      tags: [introspection]
+      operationId: getOpenApi
+      summary: Machine-readable API description
+      responses:
+        '200':
+          description: This document as JSON.
+          content:
+            application/json:
+              schema:
+                type: object
+
+  /docs:
+    get:
+      tags: [introspection]
+      operationId: getDocs
+      summary: Interactive API documentation
+      responses:
+        '200':
+          description: Swagger UI page rendering this spec.
+          content:
+            text/html:
+              schema:
+                type: string
+
+components:
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      description: Opaque game session id.
+      schema:
+        type: string
+    SessionToken:
+      name: X-Session-Token
+      in: header
+      required: true
+      description: >
+        Color-scoped session token from game creation. Determines the
+        mover's color; only the token of the side to move may act.
+      schema:
+        type: string
+
+  responses:
+    BadRequest:
+      description: Malformed request.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: No game with this id.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+
+  schemas:
+    Session:
+      type: object
+      required: [token, url]
+      properties:
+        token:
+          type: string
+          description: Opaque color-scoped session token (send as X-Session-Token).
+        url:
+          type: string
+          description: >
+            Shareable page/URL for this player, e.g.
+            "/play/{gameId}?color=white&token=...".
+
+    NewGame:
+      type: object
+      properties:
+        variant:
+          type: string
+          default: standard
+          description: Game variant. Only "standard" is defined in v1.
+        time_limit:
+          type: ['integer', 'null']
+          minimum: 1
+          description: >
+            Optional maximum game duration in seconds (e.g. 300 for 5
+            minutes). When the deadline passes with the game unfinished,
+            its status becomes "draw" and winner stays null. Moves after
+            the deadline are rejected with 409 game_over.
+
+    Board:
+      type: array
+      description: >
+        64 squares, index 0 = a8 down to index 63 = h1 (rank-major, top to
+        bottom). Each entry is null for empty or a piece letter
+        (K Q R B N P white, k q r b n p black).
+      items:
+        type: ['string', 'null']
+        pattern: '^[KQRBNPkqrbnp]$'
+      minItems: 64
+      maxItems: 64
+
+    Game:
+      type: object
+      required: [id, fen, board, turn, status, moves]
+      properties:
+        id:
+          type: string
+          description: Session id.
+        fen:
+          type: string
+          description: Position in FEN notation.
+        board:
+          $ref: '#/components/schemas/Board'
+        turn:
+          type: string
+          enum: [white, black]
+        status:
+          type: string
+          enum: [active, check, checkmate, stalemate, draw, resigned]
+        moves:
+          type: integer
+          description: Number of half-moves played.
+        winner:
+          type: ['string', 'null']
+          enum: [white, black, null]
+          description: Set when status is terminal. Null for time-limit draws.
+        time_limit:
+          type: ['integer', 'null']
+          description: Maximum game duration in seconds, if set at creation.
+        deadline:
+          type: ['number', 'null']
+          description: Unix timestamp when the time limit expires, if set.
+        time_remaining:
+          type: ['number', 'null']
+          description: >
+            Seconds left before the time limit expires (0 once past it);
+            null when no time limit.
+        history:
+          type: array
+          items:
+            $ref: '#/components/schemas/MoveRecord'
+          description: Ordered move list (ply, SAN, FEN after each move), included in game views.
+
+    Move:
+      type: object
+      description: Provide either "san" or "from"/"to" (plus optional "promotion").
+      properties:
+        san:
+          type: string
+          examples: [Nf3, exd5, O-O, e8=Q]
+        from:
+          type: string
+          pattern: '^[a-h][1-8]$'
+        to:
+          type: string
+          pattern: '^[a-h][1-8]$'
+        promotion:
+          type: string
+          enum: [q, r, b, n]
+
+    MoveRecord:
+      type: object
+      required: [ply, san]
+      properties:
+        ply:
+          type: integer
+          description: Half-move number, 1-based.
+        san:
+          type: string
+        fen:
+          type: string
+          description: FEN after the move.
+
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              examples: [illegal_move, not_your_turn, not_your_color, game_over, not_found, bad_request]
+            message:
+              type: string

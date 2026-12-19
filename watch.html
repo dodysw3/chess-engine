@@ -1,0 +1,628 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chess — Live Boards</title>
+<style>
+  :root {
+    --bg: #14161a; --panel: #1e2128; --line: #2c313b;
+    --light: #f4e3c1; --dark: #b08858; --hl: rgba(255, 220, 90, .45);
+    --txt: #dfe3ea; --dim: #8b93a3; --accent: #6ec1ff;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--txt);
+         font: 14px/1.4 system-ui, sans-serif; }
+  header { display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+           padding: 10px 16px; border-bottom: 1px solid var(--line);
+           position: sticky; top: 0; background: var(--bg); z-index: 5; }
+  header h1 { font-size: 16px; margin: 0; font-weight: 600; }
+  header .stat { color: var(--dim); }
+  header label { color: var(--dim); display: flex; align-items: center; gap: 6px; }
+  header input[type=number] { width: 64px; background: var(--panel); color: var(--txt);
+           border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; }
+  header button { background: var(--panel); color: var(--txt); border: 1px solid var(--line);
+           border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+  #grid { display: grid; gap: 14px; padding: 14px;
+          grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr)); }
+  .game { background: var(--panel); border: 1px solid var(--line);
+          border-radius: 10px; padding: 10px; display: flex;
+          flex-direction: column; gap: 8px; min-width: 0; }
+  .meta { display: flex; justify-content: space-between; gap: 8px;
+          font-size: 12px; color: var(--dim); }
+  .meta b { color: var(--txt); font-weight: 600; }
+  .meta .turn::before { content: ""; display: inline-block; width: 8px; height: 8px;
+          border-radius: 50%; margin-right: 5px; background: #fff; }
+  .meta .turn.black::before { background: #555; border: 1px solid #999; }
+  .meta .over { color: #ffb454; }
+  .meta .score { color: var(--accent); font-weight: 600; }
+  .board { display: grid; grid-template-columns: repeat(8, 1fr);
+           grid-template-rows: repeat(8, 1fr); container-type: inline-size;
+           aspect-ratio: 1; width: 100%; border-radius: 4px; overflow: hidden;
+           border: 1px solid var(--line); position: relative; }
+  .sq { display: flex; align-items: center; justify-content: center;
+        font-size: 8.5cqw; line-height: 1; user-select: none;
+        aspect-ratio: 1; min-width: 0; min-height: 0; }
+  .sq.l { background: var(--light); } .sq.d { background: var(--dark); }
+  .sq.w { color: #fff; -webkit-text-stroke: .6px #1a1a1a;
+           text-shadow: 0 1px 2px rgba(0,0,0,.9), 0 0 4px rgba(0,0,0,.6); }
+  .sq.b { color: #16161a; text-shadow: 0 1px 1px rgba(255,255,255,.25); }
+  .moves { font-size: 12px; line-height: 1.7; max-height: 96px;
+           overflow-y: auto; word-break: break-word; }
+  .moves .mvn { color: var(--dim); margin-right: 4px; }
+  .moves .mv { cursor: pointer; padding: 0 2px; border-radius: 3px; }
+  .moves .mv:hover { background: rgba(255,255,255,.08); }
+  .moves .mv.sel { background: var(--accent); color: #10131a; }
+  .moves .mv.now { background: #ffb454; color: #10131a; }
+  .ctl { display: flex; gap: 6px; }
+  .ctl button { background: #10131a; color: var(--txt); border: 1px solid var(--line);
+           border-radius: 4px; padding: 2px 8px; cursor: pointer; font-size: 12px; }
+  .moves .end { color: #ffb454; }
+  .moves .none { color: var(--dim); }
+  #empty { color: var(--dim); padding: 40px; text-align: center; }
+  #spawn { display: flex; gap: 12px; align-items: center; padding: 8px 16px;
+           font-size: 13px; color: var(--dim); flex-wrap: wrap; }
+  #spawn select, #spawn input { background: #10131a; color: var(--txt);
+           border: 1px solid var(--line); border-radius: 4px; padding: 3px 6px; }
+  #spawn button { background: var(--accent); color: #10131a; border: 0;
+           border-radius: 4px; padding: 4px 12px; cursor: pointer; font-weight: 600; }
+  #hiddenBar { color: var(--dim); padding: 0 16px 16px; font-size: 13px;
+           min-height: 34px; }  /* reserved height: no page jump when it toggles */
+  #history { padding: 0 16px 24px; }
+  #history h2 { font-size: 14px; color: var(--dim); font-weight: 600;
+         margin: 18px 0 8px; text-transform: uppercase; letter-spacing: .05em; }
+  #history table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  #history th { text-align: left; color: var(--dim); font-weight: 500;
+         padding: 4px 10px; border-bottom: 1px solid var(--line); }
+  #history td { padding: 5px 10px; border-bottom: 1px solid var(--line); }
+  #history tr:hover td { background: rgba(255,255,255,.03); }
+  #history .res { color: #ffb454; }
+  #history .dim { color: var(--dim); }
+  #history tbody tr { cursor: pointer; }
+  #history tr.pinned td { background: rgba(110,193,255,.08); }
+  #elo { padding: 0 16px 8px; }
+  #elo h2 { font-size: 14px; color: var(--dim); font-weight: 600;
+        text-transform: uppercase; letter-spacing: .05em; margin: 12px 0 6px; }
+  #elo table { border-collapse: collapse; font-size: 13px; }
+  #elo th { text-align: left; color: var(--dim); font-weight: 500;
+        padding: 3px 14px 3px 0; border-bottom: 1px solid var(--line); }
+  #elo td { padding: 3px 14px 3px 0; border-bottom: 1px solid var(--line); }
+  #histNav { display: flex; gap: 8px; align-items: center; margin: 0 0 8px;
+           font-size: 13px; color: var(--dim); }
+  #histNav button { background: #10131a; color: var(--txt); border: 1px solid var(--line);
+           border-radius: 4px; padding: 2px 8px; cursor: pointer; }
+  #histBody button.del { background: none; border: 0; color: #ff6b6b; cursor: pointer;
+           font-size: 14px; padding: 0 4px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>♞ Live Boards</h1>
+  <span class="stat" id="stat">0 games</span>
+  <label>hide idle after
+    <input type="number" id="idleSec" value="60" min="5" step="5"> s
+  </label>
+  <button id="showAll">show hidden</button>
+  <a href="/leaderboard" style="margin-left:auto;color:#7fb2e5;text-decoration:none">ELO leaderboard →</a>
+</header>
+<div id="spawn">
+  <label>white <select id="spW"></select></label>
+  <label>black <select id="spB"></select></label>
+  <label>games <input type="number" id="spN" value="1" min="1" max="8"></label>
+  <button id="spGo">spawn</button>
+  <span id="spMsg" class="dim"></span>
+</div>
+<div id="grid"></div>
+<div id="hiddenBar"></div>
+<div id="empty" hidden>No games yet — POST /games to start one.</div>
+<div id="elo" hidden>
+  <h2>Engine ELO</h2>
+  <table>
+    <thead><tr><th>#</th><th>Engine</th><th>Rating</th><th>Games</th>
+      <th>W</th><th>D</th><th>L</th><th>Score%</th></tr></thead>
+    <tbody id="eloBody"></tbody>
+  </table>
+</div>
+<div id="history" hidden>
+  <h2>Game history (newest first)</h2>
+  <div id="histNav">
+    <button id="hPrev" title="previous page">‹</button>
+    <span id="hPage"></span>
+    <button id="hNext" title="next page">›</button>
+  </div>
+  <table>
+    <thead><tr><th>#</th><th>Game</th><th>Started</th><th>Result</th>
+      <th>Moves</th><th>Last activity</th><th></th></tr></thead>
+    <tbody id="histBody"></tbody>
+  </table>
+</div>
+<script>
+"use strict";
+const PIECES = { K:"♔",Q:"♕",R:"♖",B:"♗",N:"♘",P:"♙",
+                 k:"♚",q:"♛",r:"♜",b:"♝",n:"♞",p:"♟" };
+// Populate the engine pickers from the server's engine registry.
+async function loadEngines() {
+  try {
+    const r = await fetch("/engines");
+    const names = (await r.json()).engines;
+    for (const id of ["spW", "spB"]) {
+      const sel = document.getElementById(id);
+      sel.replaceChildren(...names.map(n =>
+        Object.assign(document.createElement("option"), { value: n, textContent: n })));
+    }
+  } catch (e) { /* server down; pickers stay empty */ }
+}
+document.getElementById("spGo").onclick = async () => {
+  const msg = document.getElementById("spMsg");
+  const body = { white: document.getElementById("spW").value,
+                 black: document.getElementById("spB").value,
+                 games: +document.getElementById("spN").value || 1 };
+  msg.textContent = "spawning…";
+  try {
+    const r = await fetch("/battles", { method: "POST",
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const d = await r.json();
+    msg.textContent = r.ok ? `${d.games.length} game(s) started` :
+      (d.error && d.error.message) || "error";
+  } catch (e) { msg.textContent = "server unreachable"; }
+};
+loadEngines();
+
+const POLL_MS = 500;
+const ANIM_MS = 500;      // minimum move-animation duration
+const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR white KQkq -";
+let showAllHidden = false;
+let pollTimer = null;
+let pinned = new Set();   // gids shown in the grid via history click
+const views = new Map();  // gid -> {el, meta, board, movesEl, shown, latest,
+                          //          queue, animating, previewPly}
+let lastOrder = "";       // grid child order, to skip pointless re-inserts
+let histSig = "";         // history table signature
+let eloSig = "";          // elo table signature
+
+function colsFor(n) {
+  if (n <= 1) return 1;
+  if (n <= 4) return 2;
+  if (n <= 9) return 3;
+  return 4;
+}
+
+function boardEl(fen) {
+  const el = document.createElement("div");
+  el.className = "board";
+  const rows = fen.split(" ")[0].split("/")
+    .map(r => r.replace(/\d/g, d => " ".repeat(+d)));
+  for (let r = 0; r < 8; r++) {
+    for (let c = 0; c < 8; c++) {
+      const ch = rows[r][c] || "";
+      const sq = document.createElement("div");
+      sq.className = "sq " + (((r + c) % 2) ? "d" : "l");
+      if (PIECES[ch]) {
+        const pc = document.createElement("span");
+        pc.className = "pc";
+        pc.textContent = PIECES[ch];
+        sq.appendChild(pc);
+        sq.classList.add(ch === ch.toUpperCase() ? "w" : "b");
+      }
+      el.appendChild(sq);
+    }
+  }
+  return el;
+}
+
+// Square index -> [row, col] for the 64-array board (0 = a8).
+function fenCells(fen) {
+  return fen.split(" ")[0]
+    .replace(/\d/g, d => " ".repeat(+d))
+    .replace(/\//g, "")
+    .split("");
+}
+
+// Diff two FENs into piece moves {from, to, piece} (castling yields two).
+function diffMoves(oldFen, newFen) {
+  const a = fenCells(oldFen), b = fenCells(newFen);
+  const empties = [], fills = [];
+  for (let i = 0; i < 64; i++) {
+    if (a[i] === b[i]) continue;
+    if (a[i] !== " ") empties.push(i);
+    if (b[i] !== " ") fills.push(i);
+  }
+  const moves = [], used = new Set();
+  for (const e of empties) {
+    const f = fills.findIndex((s, ix) => !used.has(ix) && b[s] === a[e]);
+    if (f >= 0) { used.add(f); moves.push({ from: e, to: fills[f], piece: a[e] }); }
+  }
+  return moves;
+}
+
+function animateMoves(board, moves) {
+  const cell = board.clientWidth / 8;
+  if (!cell) return;
+  for (const m of moves) {
+    const pc = board.children[m.to].firstChild;
+    if (!pc) continue;
+    pc.style.transform =
+      `translate(${(m.from % 8 - m.to % 8) * cell}px, ` +
+      `${(Math.floor(m.from / 8) - Math.floor(m.to / 8)) * cell}px)`;
+  }
+  board.getBoundingClientRect();  // flush, so the transition runs
+  for (const m of moves) {
+    const pc = board.children[m.to].firstChild;
+    if (!pc) continue;
+    pc.style.transition = `transform ${ANIM_MS}ms linear`;
+    pc.style.transform = "";
+  }
+}
+
+// Captured pieces: a mover's destination that held an enemy piece, plus
+// en passant (the captured pawn's square empties and is no mover origin).
+function diffCaptures(oldFen, newFen, moves) {
+  const a = fenCells(oldFen), b = fenCells(newFen);
+  const caps = moves.filter(m => a[m.to] !== " ").map(m => m.to);
+  const froms = new Set(moves.map(m => m.from));
+  for (let i = 0; i < 64; i++)
+    if (a[i] !== " " && b[i] === " " && !froms.has(i)) caps.push(i);
+  return caps;
+}
+
+// Captured piece falls over in place, like a person toppling to the ground.
+function fallOver(board, sq, pc) {
+  const cell = board.clientWidth / 8;
+  if (!cell) return;
+  const sp = pc.cloneNode(true);
+  const cs = getComputedStyle(pc);
+  sp.style.cssText = `position:absolute;left:${(sq % 8) * cell}px;` +
+    `top:${Math.floor(sq / 8) * cell}px;width:${cell}px;height:${cell}px;` +
+    `display:flex;align-items:center;justify-content:center;` +
+    `font-size:8.5cqw;line-height:1;pointer-events:none;margin:0;` +
+    `color:${cs.color};-webkit-text-stroke:${cs.webkitTextStroke};` +
+    `text-shadow:${cs.textShadow};`;
+  board.appendChild(sp);
+  sp.style.transformOrigin = "50% 92%";   // pivot at the feet
+  sp.getBoundingClientRect();  // flush, so the transition runs
+  sp.style.transition = `transform ${ANIM_MS}ms ease-in, opacity ${ANIM_MS}ms linear`;
+  sp.style.transform = "rotate(90deg)";
+  sp.style.opacity = "0";
+  setTimeout(() => sp.remove(), ANIM_MS + 50);
+}
+
+// Play queued FENs one at a time, animating each for >= ANIM_MS.
+function pump(v) {
+  if (v.animating || v.paused || !v.queue.length) return;
+  v.animating = true;
+  const { ply, fen } = v.queue.shift();
+  v.playPly = ply;
+  updateMoves(v, v.g);
+  updateMeta(v, v.g, v.idleS || 0);   // keep the score in step with the replay
+  const moves = diffMoves(v.shown, fen);
+  const caps = diffCaptures(v.shown, fen, moves);
+  const dead = caps.map(i => [i, v.board.children[i].firstChild])
+    .filter(p => p[1]);
+  v.shown = fen;
+  v.board.replaceChildren(...boardEl(fen).children);
+  animateMoves(v.board, moves);
+  for (const [sq, pc] of dead) fallOver(v.board, sq, pc);
+  setTimeout(() => { v.animating = false; pump(v); }, ANIM_MS);
+}
+
+const MAT = { P: 1, N: 3, B: 3, R: 5, Q: 9, K: 0 };
+function materialDiff(board) {
+  let d = 0;
+  for (const p of board) if (p) d += (p === p.toUpperCase() ? 1 : -1) * MAT[p.toUpperCase()];
+  return d;
+}
+
+function winLabel(g) {
+  // winner name; when both players share a name, add the color so the
+  // result is unambiguous ("sandbox_demo (white) wins")
+  const w = g.winner === "white" ? g.players && g.players.white
+                                 : g.players && g.players.black;
+  const l = g.winner === "white" ? g.players && g.players.black
+                                 : g.players && g.players.white;
+  const name = w || g.winner;
+  return w && w === l ? `${name} (${g.winner})` : name;
+}
+
+function endLabel(g) {
+  if (g.status === "draw") return `draw${g.end_reason ? ` (${g.end_reason})` : ""}`;
+  return g.end_reason || g.status;
+}
+
+function updateMeta(v, g, idleS) {
+  const over = g.status !== "active";
+  const pw = (g.players && g.players.white) || "White";
+  const pb = (g.players && g.players.black) || "Black";
+  const md = materialDiff(g.board);
+  // Score of the position on screen: while replaying/previewing a ply, that
+  // ply's stored cp; otherwise the live position's cp. Material as last resort.
+  const h = g.history || [];
+  const ply = v.previewPly || v.playPly;
+  let cp = g.score && g.score.cp;
+  if (ply && h[ply - 1] && typeof h[ply - 1].cp === "number")
+    cp = h[ply - 1].cp;
+  let score;
+  if (typeof cp === "number") {
+    const p = cp / 100;
+    score = (p === 0 ? "=" : (p > 0 ? "+" : "−") + Math.abs(p).toFixed(2));
+  } else {
+    score = md === 0 ? "=" : (md > 0 ? "+" : "−") + Math.abs(md);
+  }
+  v.meta.innerHTML =
+    `<span><b>${pw} vs ${pb}</b> · ${g.id.slice(0, 6)} · ${g.moves} pv` +
+    ` · <span class="score" title="position evaluation (pawns, + favors white)">${score}</span>` +
+    (g.winner ? ` · <span class="over">${winLabel(g)} wins${g.end_reason ? ` (${g.end_reason})` : ""}</span>`
+              : over ? ` · <span class="over">${endLabel(g)}</span>` : "") +
+    `</span><span class="turn ${g.turn === "black" ? "black" : ""}">` +
+    (over ? "finished" : `${g.turn} · idle ${idleS}s`) + `</span>`;
+}
+
+function updateMoves(v, g) {
+  const h = g.history || [];
+  if (!h.length) {
+    v.movesEl.innerHTML = `<span class="none">no moves yet</span>`;
+    return;
+  }
+  const parts = [];
+  for (let i = 0; i < h.length; i += 2) {
+    const w = h[i], b = h[i + 1];
+    parts.push(`<span class="mvn">${i / 2 + 1}.</span>` +
+      `<span class="mv${v.previewPly === w.ply ? " sel" : ""}${v.playPly === w.ply ? " now" : ""}" data-ply="${w.ply}">${w.san}</span>` +
+      (b ? ` <span class="mv${v.previewPly === b.ply ? " sel" : ""}${v.playPly === b.ply ? " now" : ""}" data-ply="${b.ply}">${b.san}</span>` : ""));
+  }
+  if (["checkmate", "stalemate", "draw", "resigned"].includes(g.status))
+    parts[parts.length - 1] += ` <span class="end">(${endLabel(g)})</span>`;
+  v.movesEl.innerHTML = parts.join(" ");
+  const cur = v.movesEl.querySelector(".mv.now");
+  if (cur && v.lastNow !== v.playPly) {   // only scroll when the marker moved
+    v.lastNow = v.playPly;
+    cur.scrollIntoView({ block: "nearest" });
+  }
+}
+
+function showFen(v, fen) {   // snap board to a position, no animation
+  v.shown = fen;
+  v.board.replaceChildren(...boardEl(fen).children);
+}
+
+function render(games) {
+  const now = Date.now();
+  const idleLimit = Math.max(5, +document.getElementById("idleSec").value || 60);
+  const active = [], hidden = [];
+  for (const g of games) {
+    const idle = Math.round((now - g.updated * 1000) / 1000);
+    const shown = pinned.has(g.id) ||
+      (g.status === "active" && idle <= idleLimit && !showAllHidden);
+    (shown ? active : hidden).push([g, idle]);
+  }
+
+  const grid = document.getElementById("grid");
+  const shownIds = new Set(active.map(([g]) => g.id));
+  for (const [gid, v] of views)
+    if (!shownIds.has(gid)) { v.el.remove(); views.delete(gid); }
+  const order = active.map(([g]) => g.id).join(",");
+  const orderChanged = order !== lastOrder;
+  for (const [g, i] of active) {
+    let v = views.get(g.id);
+    if (!v) {
+      // New view: never snap mid-game. Start at the opening position; the
+      // render loop below queues the whole history so every move animates.
+      const hist = g.history || [];
+      const startFen = hist.length ? START_FEN : g.fen;
+      const el = document.createElement("div");
+      el.className = "game";
+      const meta = document.createElement("div");
+      meta.className = "meta";
+      const board = boardEl(startFen);
+      const movesEl = document.createElement("div");
+      movesEl.className = "moves";
+      el.append(meta, board, movesEl);
+      const ctl = document.createElement("div");
+      ctl.className = "ctl";
+      ctl.innerHTML = `<button data-a="start" title="to start">⏮</button>` +
+        `<button data-a="back" title="step back">‹</button>` +
+        `<button data-a="play" title="play/pause">⏸</button>` +
+        `<button data-a="fwd" title="step forward">›</button>` +
+        `<button data-a="end" title="to end">⏭</button>`;
+      ctl.onclick = e => {
+        const a = e.target.dataset && e.target.dataset.a;
+        if (!a) return;
+        if (a === "play") {
+          if (v.paused) { v.paused = false; pump(v); }
+          else { v.paused = true; }
+        }
+        else if (a === "start") {
+          v.queue = (v.g.history || []).map(r => ({ ply: r.ply, fen: r.fen }));
+          v.qIdx = v.queue.length; v.playPly = null;
+          v.shown = START_FEN;  // keep paused state; pump is a no-op if paused
+          v.board.replaceChildren(...boardEl(START_FEN).children);
+          pump(v);
+        } else if (a === "end") {
+          v.queue = []; v.qIdx = (v.g.history || []).length; v.playPly = null;
+          showFen(v, v.latest);
+        } else if (a === "back" || a === "fwd") {
+          const h = v.g.history || [];
+          const cur = v.playPly != null ? v.playPly
+            : (v.shown === START_FEN ? 0 : h.length);
+          const t = Math.max(0, Math.min(h.length, cur + (a === "fwd" ? 1 : -1)));
+          v.paused = true; v.queue = []; v.qIdx = t; v.playPly = t || null;
+          showFen(v, t ? h[t - 1].fen : START_FEN);
+        }
+        ctl.querySelector('[data-a="play"]').textContent = v.paused ? "▶" : "⏸";
+        updateMoves(v, v.g);
+      };
+      v = { el, meta, board, movesEl,
+            shown: startFen, latest: g.fen, queue: [], qIdx: 0,
+            animating: false, paused: false, playPly: null,
+            previewPly: null, wasOver: false };
+      el.append(ctl);
+      movesEl.onclick = e => {
+        const p = e.target.dataset && e.target.dataset.ply;
+        if (!p) return;
+        const ply = +p;
+        v.previewPly = v.previewPly === ply ? null : ply;
+        if (v.previewPly) {
+          const rec = (v.g.history || []).find(r => r.ply === v.previewPly);
+          if (rec) showFen(v, rec.fen);
+        } else if (v.latest) {
+          v.queue.length = 0;
+          showFen(v, v.latest);
+        }
+        updateMoves(v, v.g);
+      };
+      views.set(g.id, v);
+    }
+    v.g = g;
+    v.idleS = i;
+    v.latest = g.fen;
+    const over = g.status !== "active";
+    // Per-game change gate: only touch the DOM when this game's payload
+    // actually changed; idle seconds update via a cheap textContent write.
+    const sig = g.fen + "|" + g.status + "|" + g.moves + "|" +
+      (g.winner || "") + "|" + (g.end_reason || "");
+    if (sig !== v.sig) {
+      v.sig = sig;
+      updateMeta(v, g, i);
+      updateMoves(v, g);
+      if (over && (g.history || []).length) {
+        // game over: play out the final move, then show the end state
+        if (!v.wasOver) { v.wasOver = true; v.previewPly = null; }
+        const last = g.history[g.history.length - 1].ply;
+        if (g.fen === v.shown && !v.queue.length && !v.animating)
+          v.previewPly = last;
+      }
+      if (v.previewPly) {
+        // frozen on the clicked position; ignore live updates
+      } else {
+        // Queue every history FEN after the one currently shown, so no move
+        // is skipped even if renders coalesce or polling is the transport.
+        const h = g.history || [];
+        const idx = h.findIndex(r => r.fen === v.shown);
+        for (let i = Math.max(idx + 1, v.qIdx); i < h.length; i++) {
+          v.queue.push({ ply: i + 1, fen: h[i].fen }); v.qIdx = i + 1;
+        }
+        pump(v);
+      }
+    }
+    const turnEl = v.meta.querySelector(".turn");
+    if (turnEl)
+      turnEl.textContent = over ? "finished" : `${g.turn} · idle ${i}s`;
+  }
+  if (orderChanged) {
+    lastOrder = order;
+    grid.style.setProperty("--cols", colsFor(Math.max(active.length, 1)));
+    grid.replaceChildren(...active.map(([g]) => views.get(g.id).el));
+  }
+  document.getElementById("empty").hidden = games.length > 0;
+  document.getElementById("stat").textContent =
+    `${games.length} game${games.length === 1 ? "" : "s"} · ${active.length} shown`;
+  document.getElementById("hiddenBar").textContent =
+    hidden.length ? `${hidden.length} idle game(s) hidden.` : "";
+  renderHistory(games);
+}
+
+let histPage = 0;
+const HIST_PER = 10;
+function renderHistory(games) {
+  const hist = document.getElementById("history");
+  const body = document.getElementById("histBody");
+  hist.hidden = games.length === 0;
+  const fmt = t => new Date(t * 1000).toLocaleString();
+  const sorted = [...games].sort((a, b) => b.created - a.created);  // newest first
+  const pages = Math.max(1, Math.ceil(sorted.length / HIST_PER));
+  if (histPage >= pages) histPage = pages - 1;
+  if (histPage < 0) histPage = 0;
+  document.getElementById("hPage").textContent = `${histPage + 1} / ${pages}`;
+  const slice = sorted.slice(histPage * HIST_PER, (histPage + 1) * HIST_PER);
+  const sig = histPage + "|" + slice.map(g =>
+    g.id + g.updated + (g.winner || "") + g.status).join(",");
+  if (sig === histSig) return;
+  histSig = sig;
+  body.replaceChildren(...slice.map((g, i) => {
+    const tr = document.createElement("tr");
+    const result = g.winner
+      ? `${winLabel(g)} wins${g.end_reason ? ` (${g.end_reason})` : ""}` :
+      g.status !== "active" ? endLabel(g) : "in progress";
+    tr.innerHTML =
+      `<td class="dim">${histPage * HIST_PER + i + 1}</td>` +
+      `<td><b>${(g.players && g.players.white) || "White"} vs ` +
+      `${(g.players && g.players.black) || "Black"}</b> ` +
+      `<span class="dim">${g.id.slice(0, 6)}</span></td>` +
+      `<td class="dim">${fmt(g.created)}</td>` +
+      `<td class="${g.winner || g.status !== "active" ? "res" : ""}">${result}</td>` +
+      `<td>${g.moves}</td>` +
+      `<td class="dim">${fmt(g.updated)}</td>` +
+      `<td><button class="del" title="delete game">✕</button></td>`;
+    if (pinned.has(g.id)) tr.classList.add("pinned");
+    tr.title = pinned.has(g.id) ? "click to unpin" : "click to show board above";
+    tr.onclick = () => {
+      pinned.has(g.id) ? pinned.delete(g.id) : pinned.add(g.id);
+      tick();
+    };
+    tr.querySelector(".del").onclick = e => {
+      e.stopPropagation();
+      fetch(`/games/${g.id}`, { method: "DELETE" }).then(tick);
+    };
+    return tr;
+  }));
+}
+document.getElementById("hPrev").onclick = () => { histPage--; tick(); };
+document.getElementById("hNext").onclick = () => { histPage++; tick(); };
+
+async function tick() {
+  let games;
+  try {
+    const res = await fetch("/games", { cache: "no-store" });
+    if (!res.ok) throw 0;
+    games = await res.json();
+  } catch { return; }
+  render(games);
+  fetch("/elo", { cache: "no-store" }).then(r => r.ok ? r.json() : null)
+    .then(renderElo).catch(() => {});
+}
+
+function renderElo(d) {
+  const panel = document.getElementById("elo");
+  const rows = (d && d.ratings) || [];
+  const sig = JSON.stringify(rows);
+  if (sig === eloSig) return;
+  eloSig = sig;
+  panel.hidden = rows.length === 0;
+  document.getElementById("eloBody").replaceChildren(...rows.map((r, i) => {
+    const tr = document.createElement("tr");
+    tr.innerHTML =
+      `<td class="dim">${i + 1}</td>` +
+      `<td><b>${r.engine}</b></td>` +
+      `<td class="res">${r.rating}</td>` +
+      `<td class="dim">${r.games}</td>` +
+      `<td>${r.wins}</td><td>${r.draws}</td><td>${r.losses}</td>` +
+      `<td class="dim">${r.score_pct == null ? "-" : r.score_pct + "%"}</td>`;
+    return tr;
+  }));
+}
+
+function startPolling() {
+  if (pollTimer === null) pollTimer = setInterval(tick, POLL_MS);
+}
+function stopPolling() {
+  if (pollTimer !== null) { clearInterval(pollTimer); pollTimer = null; }
+}
+
+function connectWs() {
+  const ws = new WebSocket(`ws://${location.hostname}:{{WS_PORT}}`);
+  ws.onmessage = e => { stopPolling(); render(JSON.parse(e.data)); };
+  ws.onclose = () => startPolling();  // fall back to polling
+  ws.onerror = () => ws.close();
+}
+
+connectWs();
+tick();
+startPolling();
+
+document.getElementById("showAll").onclick = e => {
+  showAllHidden = !showAllHidden;
+  e.target.textContent = showAllHidden ? "hide idle" : "show hidden";
+  tick();
+};
+</script>
+</body>
+</html>
