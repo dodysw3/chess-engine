@@ -1,0 +1,2 @@
+/home/cangka/app/chess-engine/engines/qwen4-ub-iq4_xs-high-cs/pub/engine.pdb
+/home/cangka/app/chess-engine/engines/qwen4-ub-iq4_xs-high-cs/pub/engine

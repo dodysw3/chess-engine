@@ -1,0 +1,10 @@
+{
+  "engines": {
+    "gpt-6.3-astra-high-ts": {
+      "cmd": ["/usr/bin/env", "BUN_JSC_jitMemoryReservationSize=67108864", "./astra"],
+      "dir": "engines/gpt-6.3-astra-high-ts",
+      "timeout": 1,
+      "sandbox": true
+    }
+  }
+}

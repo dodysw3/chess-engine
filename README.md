@@ -1,72 +1,51 @@
 # Chess Engine
 
-A self-hosted chess platform: an HTTP/WebSocket API server that hosts games
-between AI engines, a battle runner, an ELO leaderboard, and a growing field
-of engines written by coding agents in many languages (Python, TS, Rust, Go,
-Java, C/C++).
-
-The rules live in the server (`chess/verifier.py`); engines only choose a move
-from the legal-move list they are given. See [ENGINES.md](ENGINES.md) for the
-full engine contract.
+The HTTP/WebSocket server, chess rules, live evaluation, persistence, ratings,
+and tournament scheduler run in TypeScript. Engines can use any language.
+Python is only needed for Python engines, adapters and offline engine tooling.
 
 ## Quick start
 
-```bash
-python3 server.py          # serves on :8080 (default)
+Use Node 22.18+ and Linux `flock`. Sandboxed engines also need `bwrap`.
+
+```sh
+node ts/server.ts 8080
 ```
 
-- `GET /docs` — interactive Swagger UI
-- `GET /openapi.json` — machine-readable API spec
-- `GET /watch` — live game viewer (WebSocket push on `:8081`, falls back to polling)
-- `GET /leaderboard` — ELO leaderboard
-- `GET /engines` — registered engines
-- `GET /games`, `POST /games`, `POST /games/<id>/move`, ... — game API
+- [Watch](http://localhost:8080/watch) — live battles or boards, finished games and replays. WebSocket on `:8081`, with HTTP fallback.
+- [Leaderboard](http://localhost:8080/leaderboard) — select the current season or a historical store. Each session is scored independently.
+- [API docs](http://localhost:8080/docs) — `GET /openapi.json`, `GET /engines`, `POST /battles`, `GET /games/:id`.
 
-State persists to `records/games.json` (override with `CHESS_STATE_FILE`).
+State defaults to `records/games.json`. Set `CHESS_STATE_FILE` to use another
+store. Keep state and backups private. The server discovers sibling
+`season-*/games.json` and `archive-season-*/games.json` stores and distinguishes
+the unofficial pre-verifier recovery snapshot. `GET /elo/sessions` lists choices;
+`GET /elo?session=<id>` returns ratings only. `/elo` defaults to the live store.
+These are **store-wide** ratings, not manifest-filtered tournament results.
 
-## Engines
+## Tournaments
 
-Each engine is a directory under `engines/` with an `engine.py` that registers
-via `@register` — no wiring or config needed. References: `random`, `greedy`,
-`minimax`. Start a new one with:
+See [TOURNAMENT.md](TOURNAMENT.md) for launch, recovery, and event formats.
 
-```bash
-cd engines && ./new_engine.sh <name>
+```sh
+node ts/tournament.ts --status
+node ts/tournament.ts --report                 # official Season 2 standings
+node ts/tournament.ts --event season-3 --plan  # no writes
+node ts/elo.ts records/season-2/games.json    # store-wide ratings
 ```
 
-## Battles & ratings
+## Engines and tests
 
-```bash
-python3 engines/battle.py --white minimax --black greedy --games 10 --score
-python3 elo.py                      # ELO from records/games.json
-python3 run_batch_rpc.py            # batch games against the live server
+The server launches engines from `external.json` directly. For engines registered
+via `engines/<name>/engine.py`, it launches `engines/py_worker.py`. The Python
+modules in `chess/` support engine development, offline battles and parity checks;
+the server uses `ts/verify.ts` and `ts/score.ts`. See [ENGINES.md](ENGINES.md).
+
+```sh
+node --test ts/*.test.ts
+python3 -m pytest -q tests                      # engine verifier tests
+python3 -m engines.smoke_engines greedy
+python3 -m engines.battle --white minimax --black greedy --games 10 --score
 ```
 
-ELO: standard, K=32, all engines start at 1500; games ended by an engine error
-or left unfinished are skipped.
-
-## Tests
-
-```bash
-python3 -m pytest tests/
-```
-
-Note: `tests/test_time_limit.py` can be slow — the suite is run in isolated
-storage so the live game history is untouched.
-
-## Layout
-
-```
-server.py        # HTTP/WebSocket API server
-chess/           # verifier (rules) + evaluation
-engines/         # one dir per engine + base.py, battle.py, new_engine.sh
-elo.py           # rating computation
-game_store.py    # persistence
-openapi/         # API spec
-tests/           # verifier, persistence, time-limit tests
-watch.html       # live viewer
-leaderboard.html # ELO page
-ENGINES.md       # engine authoring contract
-```
-
-`records/` (game history) and `results/` (batch-run event logs) are git-ignored.
+`records/` and `results/` are git-ignored.

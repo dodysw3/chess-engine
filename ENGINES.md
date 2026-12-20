@@ -187,7 +187,7 @@ own `@register` name, which `--white`/`--black` then selects.
 
 `--score` prints a per-move readout after each move: win probability for
 white and black plus the centipawn score (white-positive). The score is
-computed server-side by the shared neutral evaluator `chess/score.py`
+computed by the neutral evaluator (`ts/score.ts` on the server, `chess/score.py` offline)
 (`evaluate(board)`, `win_probs(cp)`) — never by the engines. The API server
 exposes the same numbers: `game_view` carries a `score` object and every
 history entry carries its post-move `cp`.
@@ -203,25 +203,24 @@ illegal move — print it and fix your `choose`).
 
 ## Server integration
 
-Registration **is** the integration: the server runs the same
-`engines.base.discover()` at startup, so drop your `engine.py` in place,
-restart `python3 server.py [port]`, and play:
+The server discovers `engines/<name>/engine.py` at startup. Use the same
+registration name as the directory. Restart `node ts/server.ts [port]` and play:
 
 ```bash
 curl -s localhost:8080/battles -d '{"white":"my_engine","black":"minimax","games":1}'
 ```
 
 Games played via the server appear in the web UI; offline `engines.battle`
-PGNs never do. Full API: `openapi/chess-api.yaml` (served at `/docs`).
+PGNs never do. Full API: `openapi/openapi.json` (served at `/docs`).
 
 ## ELO scoring
 
-ELO is computed from `records/games.json` (`python3 elo.py`), so games must
+ELO is computed from `records/games.json` (`node ts/elo.ts`), so games must
 be played **on the server**: `POST /battles` records them there, while
 offline `engines.battle` PGNs never enter `games.json`.
 
 **Protect tournament history.** Only one server may use a state file at a time.
-The server and `elo.py` honor `CHESS_STATE_FILE`. For a new season, stop the
+The server and `ts/elo.ts` honor `CHESS_STATE_FILE`. For a new season, stop the
 server and set `export CHESS_STATE_FILE="$PWD/records/season-2/games.json"`
 to a fresh path before starting the server and CLI. Do not delete just the
 primary file: startup recovers missing or corrupt data from the adjacent
@@ -250,15 +249,15 @@ done
 
 Then wait until every new game id in `records/games.json` (under the `games`
 key) has a non-null `end_reason` — status stays `active` while a game is in
-play — and compute ratings with `python3 elo.py`. Games with `end_reason`
+play — and compute ratings with `node ts/elo.ts`. Games with `end_reason`
 "engine error" or still unfinished are skipped.
 
 ## External engines (any language, sandboxed)
 
 An engine does not have to be Python in this repo. Any executable that
 speaks the JSON-lines protocol below can be registered in
-`<repo>/external.json` and is driven by `engines/sandboxed.py`
-(`SandboxedEngine`), which implements the same `choose()` contract — so
+`<repo>/external.json` and is driven by `ts/server.ts` online or
+`engines/sandboxed.py` offline, using the same `choose()` contract — so
 battles, the API, and ELO treat it exactly like a built-in engine.
 
 ### Registration

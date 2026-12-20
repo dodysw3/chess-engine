@@ -7,3 +7,7 @@ records/*.lock
 records/games.json.backups
 results/
 records/
+
+# oversized compiled engine binaries (build from source)
+engines/glm-5.3-flash-max-ts/engine
+engines/claude-opus-5.5-med-ts/engine

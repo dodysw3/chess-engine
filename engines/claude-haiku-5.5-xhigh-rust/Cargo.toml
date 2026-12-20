@@ -1,0 +1,20 @@
+[package]
+name = "claude_haiku_5_5_xhigh_rust"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "claude_haiku_5_5_xhigh_rust"
+path = "src/main.rs"
+
+[dependencies]
+
+# Standalone crate (no parent workspace).
+[workspace]
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+debug = false

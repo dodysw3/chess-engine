@@ -1,0 +1,90 @@
+{
+  "format": 1,
+  "restore": {
+    "/home/cangka/app/chess-engine/engines/qwen4-ub-iq4_xs-high-cs/engine.csproj": {}
+  },
+  "projects": {
+    "/home/cangka/app/chess-engine/engines/qwen4-ub-iq4_xs-high-cs/engine.csproj": {
+      "version": "1.0.0",
+      "restore": {
+        "projectUniqueName": "/home/cangka/app/chess-engine/engines/qwen4-ub-iq4_xs-high-cs/engine.csproj",
+        "projectName": "engine",
+        "projectPath": "/home/cangka/app/chess-engine/engines/qwen4-ub-iq4_xs-high-cs/engine.csproj",
+        "packagesPath": "/home/cangka/.nuget/packages/",
+        "outputPath": "/home/cangka/app/chess-engine/engines/qwen4-ub-iq4_xs-high-cs/obj/",
+        "projectStyle": "PackageReference",
+        "configFilePaths": [
+          "/home/cangka/.nuget/NuGet/NuGet.Config"
+        ],
+        "originalTargetFrameworks": [
+          "net9.0"
+        ],
+        "sources": {
+          "https://api.nuget.org/v3/index.json": {}
+        },
+        "frameworks": {
+          "net9.0": {
+            "targetAlias": "net9.0",
+            "projectReferences": {}
+          }
+        },
+        "warningProperties": {
+          "warnAsError": [
+            "NU1605"
+          ]
+        },
+        "restoreAuditProperties": {
+          "enableAudit": "true",
+          "auditLevel": "low",
+          "auditMode": "direct"
+        },
+        "SdkAnalysisLevel": "9.0.300"
+      },
+      "frameworks": {
+        "net9.0": {
+          "targetAlias": "net9.0",
+          "dependencies": {
+            "Microsoft.NET.ILLink.Tasks": {
+              "suppressParent": "All",
+              "target": "Package",
+              "version": "[9.0.23, )",
+              "autoReferenced": true
+            }
+          },
+          "imports": [
+            "net461",
+            "net462",
+            "net47",
+            "net471",
+            "net472",
+            "net48",
+            "net481"
+          ],
+          "assetTargetFallback": true,
+          "warn": true,
+          "downloadDependencies": [
+            {
+              "name": "Microsoft.AspNetCore.App.Runtime.linux-x64",
+              "version": "[9.0.23, 9.0.23]"
+            },
+            {
+              "name": "Microsoft.NETCore.App.Runtime.linux-x64",
+              "version": "[9.0.23, 9.0.23]"
+            }
+          ],
+          "frameworkReferences": {
+            "Microsoft.NETCore.App": {
+              "privateAssets": "all"
+            }
+          },
+          "runtimeIdentifierGraphPath": "/home/cangka/.dotnet/sdk/9.0.321/PortableRuntimeIdentifierGraph.json"
+        }
+      },
+      "runtimes": {
+        "linux-x64": {
+          "#import": []
+        }
+      }
+    }
+  }
+}

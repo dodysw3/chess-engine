@@ -98,6 +98,10 @@ class SandboxedEngine(Engine):
     def _alive(self):
         return self.proc is not None and self.proc.poll() is None
 
+    def close(self):
+        """Release the engine process when its game is over."""
+        self._kill()
+
     def _kill(self):
         if self.proc is not None:
             if self.proc.poll() is None:

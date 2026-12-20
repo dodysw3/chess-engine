@@ -2,52 +2,167 @@
 <html>
 <head>
 <meta charset="utf-8">
-<title>Engine ELO Leaderboard</title>
+<title>Engine ELO Leaderboard · {{TOURNAMENT}}</title>
 <style>
   :root { color-scheme: dark; }
   body { font-family: system-ui, sans-serif; background: #14161a; color: #e8e6e3;
          margin: 0; padding: 2rem; }
   h1 { font-size: 1.4rem; margin: 0 0 .25rem; }
+  #tournament { color: #7fb2e5; font-size: 1rem; white-space: nowrap; }
   .sub { color: #9a958c; font-size: .85rem; margin-bottom: 1.25rem; }
   .sub a { color: #7fb2e5; text-decoration: none; }
+  select { margin: .75rem 0; font: inherit; border-radius: .3rem; padding: .3rem; max-width: 100%; }
   table { border-collapse: collapse; width: 100%; max-width: 760px; }
   th, td { padding: .5rem .75rem; text-align: right; border-bottom: 1px solid #2a2d33; }
   th { color: #9a958c; font-weight: 600; font-size: .8rem; text-transform: uppercase;
        letter-spacing: .05em; }
   th:first-child, td:first-child { text-align: center; width: 3rem; }
   th:nth-child(2), td:nth-child(2) { text-align: left; }
-  tr:nth-child(1) td { color: #ffd76a; }
-  tr:nth-child(2) td { color: #cfd4da; }
-  tr:nth-child(3) td { color: #d9a066; }
+  .medal { display: inline-block; width: .8rem; height: .8rem; border-radius: 50%;
+           border: 2px solid rgba(255,255,255,.55); box-shadow: 0 0 0 1px rgba(0,0,0,.4); }
+  .medal.g { background: radial-gradient(circle at 35% 30%, #fff3b0, #ffd76a 45%, #b8860b); }
+  .medal.s { background: radial-gradient(circle at 35% 30%, #ffffff, #cfd4da 45%, #8a9099); }
+  .medal.b { background: radial-gradient(circle at 35% 30%, #f5c08a, #d9a066 45%, #8c5a2b); }
   td.rating { font-weight: 700; }
+  tbody tr { transition: transform .6s cubic-bezier(.2,.8,.2,1); }
+  .delta { display: inline-block; margin-left: .4rem; font-size: .75rem; font-weight: 700;
+           border-radius: .3rem; padding: 0 .3rem; transition: opacity 1s; }
+  .delta.up { color: #7ee29a; background: rgba(126,226,154,.12); }
+  .delta.down { color: #ff8f8f; background: rgba(255,143,143,.12); }
   .skipped { color: #9a958c; font-size: .8rem; margin-top: 1rem; }
+  #layout { display: flex; gap: 1.5rem; align-items: flex-start; flex-wrap: wrap; }
+  #detail { max-width: 460px; max-height: 70vh; overflow: auto; }
+  #detail h2 { font-size: 1rem; margin: 0 0 .5rem; }
+  #detail table { font-size: .85rem; }
+  #detail td, #detail th { padding: .3rem .5rem; }
+  .res-W { color: #7ee29a; } .res-D { color: #cfd4da; } .res-L { color: #ff8f8f; }
 </style>
 </head>
 <body>
-<h1>Engine ELO Leaderboard</h1>
-<div class="sub">Ratings from completed games (K=32, base 1500). Auto-refreshes every 10 s.
+<h1>Engine ELO Leaderboard <span id="tournament">· {{TOURNAMENT}}</span></h1>
+<label>Session <select id="session"></select></label>
+<div class="sub">Ratings from completed games in this store (K=32, base 1500). <span id="refresh"></span>
 &nbsp;·&nbsp; <a href="/watch">watch</a> &nbsp;·&nbsp; <a href="/docs">API docs</a></div>
-<table>
-  <thead><tr><th>#</th><th>Engine</th><th>Rating</th><th>Games</th>
-  <th>W</th><th>D</th><th>L</th><th>Score%</th></tr></thead>
-  <tbody id="rows"></tbody>
-</table>
-<div class="skipped" id="skipped"></div>
+<div id="layout">
+  <div>
+    <table>
+      <thead><tr><th>#</th><th>Engine</th><th>Rating</th><th>Games</th>
+      <th>W</th><th>D</th><th>L</th><th>Score%</th><th>Left</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <div class="skipped" id="skipped"></div>
+  </div>
+  <div id="detail"></div>
+</div>
 <script>
+const picker = document.getElementById("session");
+const notice = document.getElementById("skipped");
+let request = 0;
+let prevRanks = new Map();   // engine -> 0-based rank from the previous render
+let prevSession = null;
 async function load() {
+  const serial = ++request;
   try {
-    const r = await fetch("/elo");
+    const r = await fetch(`/elo?session=${encodeURIComponent(picker.value)}`, { cache: "no-store" });
+    if (!r.ok) throw Error();
     const { ratings, skipped } = await r.json();
-    document.getElementById("rows").innerHTML = ratings.map((x, i) =>
-      `<tr><td>${i + 1}</td><td>${x.engine}</td><td class="rating">${x.rating}</td>` +
-      `<td>${x.games}</td><td>${x.wins}</td><td>${x.draws}</td><td>${x.losses}</td>` +
-      `<td>${x.score_pct == null ? "-" : x.score_pct.toFixed(1)}</td></tr>`).join("");
-    document.getElementById("skipped").textContent =
-      skipped ? `(${skipped} unfinished/invalid games skipped)` : "";
-  } catch (e) { /* keep last good table */ }
+    if (serial !== request) return;
+    const tbody = document.getElementById("rows");
+    // FLIP: remember where rows were, re-render, then slide them to new spots.
+    const oldTop = new Map();
+    for (const tr of tbody.children) oldTop.set(tr.dataset.engine, tr.getBoundingClientRect().top);
+    const moved = picker.value !== prevSession;
+    prevSession = picker.value;
+    const newRanks = new Map();
+    tbody.replaceChildren(...ratings.map((x, i) => {
+      newRanks.set(x.engine, i);
+      const row = document.createElement("tr");
+      row.dataset.engine = x.engine;
+      for (const value of [i + 1, x.engine, x.rating, x.games, x.wins, x.draws, x.losses, x.score_pct?.toFixed(1) ?? "-", ""])
+        row.insertCell().textContent = value;
+      if (i < 3) {
+        const m = document.createElement("span");
+        m.className = "medal " + "gsb"[i];
+        row.cells[0].append(m);
+      }
+      row.cells[2].className = "rating";
+      row.style.cursor = "pointer";
+      row.onclick = () => showGames(x.engine);
+      const delta = moved ? null : (prevRanks.get(x.engine) ?? i) - i;
+      if (delta) {
+        const b = document.createElement("span");
+        b.className = "delta " + (delta > 0 ? "up" : "down");
+        b.textContent = (delta > 0 ? "+" : "") + delta;
+        row.cells[2].append(b);
+        setTimeout(() => { b.style.opacity = "0"; }, 6000);
+      }
+      return row;
+    }));
+    prevRanks = newRanks;
+    for (const tr of tbody.children) {
+      const before = oldTop.get(tr.dataset.engine);
+      if (before == null) continue;
+      const d = before - tr.getBoundingClientRect().top;
+      if (!d) continue;
+      tr.style.transition = "none";
+      tr.style.transform = `translateY(${d}px)`;
+      requestAnimationFrame(() => { tr.style.transition = ""; tr.style.transform = ""; });
+    }
+    notice.textContent = (!ratings.length ? "No rated games in this session. " : "") +
+      (skipped ? `(${skipped} unfinished/invalid games skipped)` : "");
+    if (picker.value === "current") {
+      fetch("/health", { cache: "no-store" }).then(r => r.json()).then(h => {
+        for (const tr of tbody.children) {
+          const n = h.per_engine_left?.[tr.dataset.engine];
+          tr.cells[8].textContent = n == null ? "-" : n;
+        }
+        const eta = h.eta_minutes == null ? "ETA unknown" :
+          h.eta_minutes >= 60 ? `ETA ~${Math.floor(h.eta_minutes / 60)} h ${h.eta_minutes % 60} min` : `ETA ~${h.eta_minutes} min`;
+        document.getElementById("refresh").textContent =
+          `${h.left} games left to battle (${h.running} running, ${h.queued} queued, ${h.rate_per_min}/min). ${eta}. Auto-refreshes every 10 s.`;
+      }).catch(() => {});
+    }
+  } catch { if (serial === request) notice.textContent = "Could not refresh this session."; }
 }
-load();
-setInterval(load, 10000);
+let gamesCache = null;
+async function showGames(engine) {
+  const box = document.getElementById("detail");
+  if (!gamesCache) gamesCache = await (await fetch("/games", { cache: "no-store" })).json();
+  const mine = gamesCache.filter(g => g.players.white === engine || g.players.black === engine)
+    .sort((a, b) => (b.created ?? 0) - (a.created ?? 0));
+  const rows = mine.map(g => {
+    const white = g.players.white === engine;
+    const res = g.winner === (white ? "white" : "black") ? "W" :
+      g.status === "draw" || g.status === "stalemate" ? "D" : g.winner ? "L" : "?";
+    return `<tr><td>${white ? "white" : "black"}</td><td>${white ? g.players.black : g.players.white}</td>` +
+      `<td class="res-${res}">${res}</td><td>${g.plies ?? "-"}</td><td>${g.end_reason ?? g.status}</td>` +
+      `<td>${(g.opening ?? []).join(" ") || "standard"}</td></tr>`;
+  }).join("");
+  box.innerHTML = `<h2>${engine} — ${mine.length} games in this session</h2>` +
+    (mine.length ? `<table><thead><tr><th>Color</th><th>Opponent</th><th>Result</th><th>Plies</th><th>End</th><th>Opening</th></tr></thead><tbody>${rows}</tbody></table>` : "<p>No games yet.</p>");
+}
+function selectSession() {
+  const current = picker.value === "current";
+  const label = picker.selectedOptions[0].label;
+  document.getElementById("tournament").textContent = `· ${label}`;
+  document.title = `Engine ELO Leaderboard · ${label}`;
+  document.getElementById("refresh").textContent = current ? "Auto-refreshes every 10 s." : "Historical snapshot.";
+  const url = new URL(location.href);
+  if (current) url.searchParams.delete("session");
+  else url.searchParams.set("session", picker.value);
+  history.replaceState(null, "", url);
+  document.getElementById("rows").replaceChildren();
+  notice.textContent = "Loading…";
+  load();
+}
+picker.onchange = selectSession;
+fetch("/elo/sessions").then(r => r.json()).then(sessions => {
+  for (const { id, label } of sessions) picker.add(new Option(label + (id === "current" ? " (current)" : ""), id));
+  const requested = new URL(location.href).searchParams.get("session");
+  if (sessions.some(s => s.id === requested)) picker.value = requested;
+  selectSession();
+  setInterval(() => { if (picker.value === "current") load(); }, 10000);
+}).catch(() => { notice.textContent = "Could not load tournament sessions."; });
 </script>
 </body>
 </html>

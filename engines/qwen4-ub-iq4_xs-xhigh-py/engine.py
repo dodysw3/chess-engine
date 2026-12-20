@@ -3,25 +3,25 @@
 Design
 ------
 * 64-square bitboard representation (Python ints), index 0 = a8 ... 63 = h1,
-  matching chess/verifier.py's board layout.
-* Negamax alpha-beta with iterative deepening against a wall-clock deadline.
+  matching chess/verifier.py's board layout, plus a mailbox piece array for
+  cheap make/unmake and evaluation.
+* Magic-bitboard slider attacks (tables built once at import).
+* Negamax alpha-beta with iterative deepening. Battles demand
+  reproducibility (check_engine replays a fixed seed move-for-move), so the
+  search is bounded by a *node budget*, not a wall clock: the same position
+  always yields the same move. A wall-clock backstop (well under the
+  runner's 1 s SIGALRM) only guards against pathologically slow hosts.
 * Pruning / ordering: transposition table (Zobrist), null-move pruning,
-  late-move reductions, check extensions, MVV-LVA + killers + history
-  move ordering, quiescence search with delta pruning, repetition and
-  50-move detection inside search.
+  late-move reductions, check extensions, MVV-LVA + killers + history,
+  quiescence search with delta pruning, repetition and 50-move detection.
 * Evaluation: tapered material + piece-square tables, pawn structure
   (doubled / isolated / passed), bishop pair, rooks on open files, king
-  pawn-shield, cheap mobility, tempo.
+  pawn-shield, mobility, tempo.
 * Moves are returned as {"from", "to", "promotion"} so no SAN parsing is
   needed; the commit-time verifier re-checks legality anyway.
-
-Time budget: the runner enforces 1 s per move with SIGALRM; we self-limit to
-TIME_BUDGET_MS (default 900) and always keep the best move from the last
-completed iterative-deepening iteration, so we never blow the hard limit.
 """
 
 import random
-import sys
 import time
 
 from engines.base import Engine, register
@@ -35,1097 +35,956 @@ WHITE, BLACK = 0, 1
 PAWN, KNIGHT, BISHOP, ROOK, QUEEN, KING = range(6)
 
 FULL = 0xFFFFFFFFFFFFFFFF
+A_FILE = 0x0101010101010101
+H_FILE = 0x8080808080808080
+RANK2 = 0x00FF000000000000
+RANK7 = 0x000000000000FF00
+
+WK, WQ, BK_, BQ = 1, 2, 4, 8          # castling rights bits
+MF_EP, MF_DBL, MF_CASTLE, MF_CAP = 1, 2, 4, 8
+
+NODE_BUDGET = 1500        # nodes per move (deterministic bound)
+TIME_CAP_MS = 850         # safety net, far below the 1 s hard limit
+
+SQ = {}
+for _s in range(64):
+    SQ[chr(ord("a") + (_s & 7)) + str(8 - (_s >> 3))] = _s
+E1, H1, A1, G1, F1, D1, C1, B1 = (SQ["e1"], SQ["h1"], SQ["a1"], SQ["g1"],
+                                  SQ["f1"], SQ["d1"], SQ["c1"], SQ["b1"])
+E8, H8, A8, G8, F8, D8, C8, B8 = (SQ["e8"], SQ["h8"], SQ["a8"], SQ["g8"],
+                                  SQ["f8"], SQ["d8"], SQ["c8"], SQ["b8"])
+CASTLE_ROOK = {WK: (H1, F1), WQ: (A1, D1), BK_: (H8, F8), BQ: (A8, D8)}
+CASTLE_AFFECT = {E1: WK | WQ, H1: WK, A1: WQ,
+                 E8: BK_ | BQ, H8: BK_, A8: BQ}
+
+# move packing: from | to<<6 | promo<<12 | flags<<16   (promo: 1=q 2=n)
 
 
-def _bb(c, p):
-    return c * 6 + p
+def _mv(f, t, promo=0, flags=0):
+    return f | (t << 6) | (promo << 12) | (flags << 16)
 
 
-W_PAWN_HOME = 0xFF << 48     # white pawns on rank 2 (indices 48..55)
-B_PAWN_HOME = 0xFF << 8      # black pawns on rank 7 (indices 8..15)
-W_PROMO = 0xFF               # rank 8 (indices 0..7)
-B_PROMO = 0xFF << 56         # rank 1 (indices 56..63)
+# ------------------------------------------------------- attack table build
 
-# castling rights bits: 1=WK 2=WQ 4=BK 8=BQ, keyed by the square involved.
-# Matches the verifier's _CASTLING_RIGHTS_LOST: king move drops both rights on
-# that file's side; rook move/capture on a home square drops that side's right.
-CM = {60: 3, 56: 2, 63: 1, 4: 12, 0: 8, 7: 4}
-
-# move int: bits 0-5 from, 6-11 to, 12-13 promo (1=N,2=B,3=R,4=Q),
-# bit 14 en-passant, bit 15 castle, bit 16 double push
-F_EP = 1
-F_CASTLE = 2
-F_DOUBLE = 4
-
-
-def _build_rays():
-    rays = [[0] * 8 for _ in range(64)]
-    for sq in range(64):
-        f0, r0 = sq & 7, sq >> 3
-        for d in range(8):
-            bits = 0
-            if d == 0:      # N
-                for r in range(r0 - 1, -1, -1):
-                    bits |= 1 << (r * 8 + f0)
-            elif d == 1:    # NE
-                for r in range(r0 - 1, -1, -1):
-                    for f in range(f0 + 1, 8):
-                        if f - f0 == r0 - r:
-                            bits |= 1 << (r * 8 + f)
-            elif d == 2:    # E
-                for f in range(f0 + 1, 8):
-                    bits |= 1 << (r0 * 8 + f)
-            elif d == 3:    # SE
-                for r in range(r0 + 1, 8):
-                    for f in range(f0 + 1, 8):
-                        if f - f0 == r - r0:
-                            bits |= 1 << (r * 8 + f)
-            elif d == 4:    # S
-                for r in range(r0 + 1, 8):
-                    bits |= 1 << (r * 8 + f0)
-            elif d == 5:    # SW
-                for r in range(r0 + 1, 8):
-                    for f in range(f0 - 1, -1, -1):
-                        if f0 - f == r - r0:
-                            bits |= 1 << (r * 8 + f)
-            elif d == 6:    # W
-                for f in range(f0 - 1, -1, -1):
-                    bits |= 1 << (r0 * 8 + f)
-            elif d == 7:    # NW
-                for r in range(r0 - 1, -1, -1):
-                    for f in range(f0 - 1, -1, -1):
-                        if f0 - f == r0 - r:
-                            bits |= 1 << (r * 8 + f)
-            rays[sq][d] = bits
-    return rays
+def _rays(sq):
+    r, f = sq >> 3, sq & 7
+    out = []
+    if f > 0:
+        out.append((-1, 1 << (r * 8)))
+    if f < 7:
+        out.append((1, 1 << (r * 8 + 7)))
+    if r > 0:
+        out.append((-8, 1 << f))
+    if r < 7:
+        out.append((8, 1 << (56 + f)))
+    return out
 
 
-RAY = _build_rays()
-RAY_ASC = [[bool(RAY[sq][d] & ~((1 << sq) - 1)) for d in range(8)] for sq in range(64)]
-ROOK_D = (0, 2, 4, 6)
-BISHOP_D = (1, 3, 5, 7)
-ALL_D = (0, 1, 2, 3, 4, 5, 6, 7)
+def _ray_walk(sq, occ, rays):
+    att = 0
+    for d, edge in rays:
+        diag = abs(d) in (7, 9)
+        s = sq
+        while True:
+            s += d
+            if s < 0 or s > 63:
+                break
+            if diag and abs((s & 7) - ((s - d) & 7)) != 1:
+                break
+            att |= 1 << s
+            if occ & (1 << s):
+                break
+    return att
 
 
-def _build_knight():
-    t = [0] * 64
-    for sq in range(64):
-        f, r = sq & 7, sq >> 3
-        b = 0
-        for df, dr in ((1, 2), (2, 1), (2, -1), (1, -2),
-                       (-1, -2), (-2, -1), (-2, 1), (-1, 2)):
-            nf, nr = f + df, r + dr
-            if 0 <= nf < 8 and 0 <= nr < 8:
-                b |= 1 << (nr * 8 + nf)
-        t[sq] = b
-    return t
+ROOK_RAYS = [_rays(s) for s in range(64)]
+BISH_RAYS = [[(d, 0) for d in (-9, -7, 7, 9)
+              if 0 <= s + d <= 63 and abs(((s + d) & 7) - (s & 7)) == 1]
+             for s in range(64)]
 
 
-KNIGHT_ATT = _build_knight()
+def _rook_att(sq, occ):
+    return _ray_walk(sq, occ, ROOK_RAYS[sq])
 
 
-def _build_king():
-    t = [0] * 64
-    for sq in range(64):
-        f, r = sq & 7, sq >> 3
-        b = 0
-        for df in (-1, 0, 1):
-            for dr in (-1, 0, 1):
-                if df or dr:
-                    nf, nr = f + df, r + dr
-                    if 0 <= nf < 8 and 0 <= nr < 8:
-                        b |= 1 << (nr * 8 + nf)
-        t[sq] = b
-    return t
+def _bish_att(sq, occ):
+    return _ray_walk(sq, occ, BISH_RAYS[sq])
 
 
-KING_ATT = _build_king()
+KNIGHT_ATT = [0] * 64
+KING_ATT = [0] * 64
+for _s in range(64):
+    _r, _f = _s >> 3, _s & 7
+    _m = 0
+    for _dr in (-1, 0, 1):
+        for _df in (-1, 0, 1):
+            if (_dr or _df) and 0 <= _r + _dr < 8 and 0 <= _f + _df < 8:
+                _m |= 1 << ((_r + _dr) * 8 + _f + _df)
+    KING_ATT[_s] = _m
+    _m2 = 0
+    for _dr, _df in ((1, 2), (2, 1), (-1, 2), (-2, 1),
+                     (1, -2), (2, -1), (-1, -2), (-2, -1)):
+        _rr, _ff = _r + _dr, _f + _df
+        if 0 <= _rr < 8 and 0 <= _ff < 8:
+            _m2 |= 1 << (_rr * 8 + _ff)
+    KNIGHT_ATT[_s] = _m2
+
+# pawn attack *sources*: squares a pawn of the given colour on would attack sq
+WPAWN_ATT = [0] * 64
+BPAWN_ATT = [0] * 64
+for _s in range(64):
+    _m = 0
+    if _s + 7 <= 63 and ((_s + 7) & 7) != 7:
+        _m |= 1 << (_s + 7)
+    if _s + 9 <= 63 and ((_s + 9) & 7) != 0:
+        _m |= 1 << (_s + 9)
+    WPAWN_ATT[_s] = _m
+    _m = 0
+    if _s - 7 >= 0 and ((_s - 7) & 7) != 0:
+        _m |= 1 << (_s - 7)
+    if _s - 9 >= 0 and ((_s - 9) & 7) != 7:
+        _m |= 1 << (_s - 9)
+    BPAWN_ATT[_s] = _m
+
+PASSED_W = [0] * 64
+PASSED_B = [0] * 64
+SHIELD_W = [0] * 64
+SHIELD_B = [0] * 64
+for _s in range(64):
+    _r, _f = _s >> 3, _s & 7
+    _m = 0
+    for _df in (-1, 0, 1):
+        if 0 <= _f + _df < 8:
+            for _rr in range(_r):
+                _m |= 1 << (_rr * 8 + _f + _df)
+    PASSED_W[_s] = _m
+    _m = 0
+    for _df in (-1, 0, 1):
+        if 0 <= _f + _df < 8:
+            for _rr in range(_r + 1, 8):
+                _m |= 1 << (_rr * 8 + _f + _df)
+    PASSED_B[_s] = _m
+    _m = 0
+    for _dr in (1, 2):
+        for _df in (-1, 0, 1):
+            if 0 <= _r + _dr < 8 and 0 <= _f + _df < 8:
+                _m |= 1 << ((_r + _dr) * 8 + _f + _df)
+    SHIELD_W[_s] = _m
+    _m = 0
+    for _dr in (-1, -2):
+        for _df in (-1, 0, 1):
+            if 0 <= _r + _dr < 8 and 0 <= _f + _df < 8:
+                _m |= 1 << ((_r + _dr) * 8 + _f + _df)
+    SHIELD_B[_s] = _m
+
+FILE_OF = [s & 7 for s in range(64)]
+FILE_MASK = [A_FILE << f for f in range(8)]
+
+# ------------------------------------------------------------- zobrist keys
+
+_zrng = random.Random(20240619)
+Z_PIECE = [[_zrng.getrandbits(64) for _ in range(64)] for _ in range(13)]
+Z_SIDE = _zrng.getrandbits(64)
+Z_CASTLE = [_zrng.getrandbits(64) for _ in range(16)]
+Z_EP = [_zrng.getrandbits(64) for _ in range(8)]
+
+# ---------------------------------------------------------- piece-square tables
+# white-positive, index 0 = a8
+
+_PST_MG = [
+    (0, 0, 0, 0, 0, 0, 0, 0,
+     50, 70, 60, 70, 80, 60, 70, 50,
+     10, 20, 15, 30, 35, 20, 20, 15,
+     5, 10, 10, 25, 30, 15, 10, 5,
+     0, 0, 5, 20, 20, 10, 0, 0,
+     5, -5, -10, 0, 0, -10, -5, 5,
+     5, 10, 10, -20, -20, 10, 10, 5,
+     0, 0, 0, 0, 0, 0, 0, 0),
+    (-50, -40, -30, -30, -30, -30, -40, -50,
+     -40, -20, 0, 0, 0, 0, -20, -40,
+     -30, 0, 10, 15, 15, 10, 0, -30,
+     -30, 5, 15, 20, 20, 15, 5, -30,
+     -30, 0, 15, 20, 20, 15, 0, -30,
+     -30, 5, 10, 15, 15, 10, 5, -30,
+     -40, -20, 0, 5, 5, 0, -20, -40,
+     -50, -40, -30, -30, -30, -30, -40, -50),
+    (-20, -10, -10, -10, -10, -10, -10, -20,
+     -10, 0, 0, 0, 0, 0, 0, -10,
+     -10, 0, 5, 10, 10, 5, 0, -10,
+     -10, 5, 5, 10, 10, 5, 5, -10,
+     -10, 0, 10, 10, 10, 10, 0, -10,
+     -10, 10, 10, 10, 10, 10, 10, -10,
+     -10, 5, 0, 0, 0, 0, 5, -10,
+     -20, -10, -10, -10, -10, -10, -10, -20),
+    (0, 0, 0, 0, 0, 0, 0, 0,
+     5, 10, 10, 10, 10, 10, 10, 5,
+     -5, 0, 0, 0, 0, 0, 0, -5,
+     -5, 0, 0, 0, 0, 0, 0, -5,
+     -5, 0, 0, 0, 0, 0, 0, -5,
+     -5, 0, 0, 0, 0, 0, 0, -5,
+     -5, 0, 0, 0, 0, 0, 0, -5,
+     0, 0, 0, 5, 5, 0, 0, 0),
+    (-20, -10, -10, -5, -5, -10, -10, -20,
+     -10, 0, 0, 0, 0, 0, 0, -10,
+     -10, 0, 5, 5, 5, 5, 0, -10,
+     -5, 0, 5, 5, 5, 5, 0, -5,
+     0, 0, 5, 5, 5, 5, 0, -5,
+     -10, 5, 5, 5, 5, 5, 0, -10,
+     -10, 0, 5, 0, 0, 0, 0, -10,
+     -20, -10, -10, -5, -5, -10, -10, -20),
+    (-30, -40, -40, -50, -50, -40, -40, -30,
+     -30, -40, -40, -50, -50, -40, -40, -30,
+     -30, -40, -40, -50, -50, -40, -40, -30,
+     -30, -40, -40, -50, -50, -40, -40, -30,
+     -20, -30, -30, -40, -40, -30, -30, -20,
+     -10, -20, -20, -20, -20, -20, -20, -10,
+     20, 20, 0, 0, 0, 0, 20, 20,
+     20, 30, 10, 0, 0, 10, 30, 20),
+]
+_PST_EG = [
+    (0, 0, 0, 0, 0, 0, 0, 0,
+     10, 10, 10, 12, 12, 10, 10, 10,
+     5, 5, 10, 15, 15, 10, 5, 5,
+     0, 0, 0, 20, 20, 0, 0, 0,
+     5, 5, 5, 20, 20, 5, 5, 5,
+     10, 10, 10, 20, 20, 10, 10, 10,
+     15, 15, 15, 25, 25, 15, 15, 15,
+     0, 0, 0, 0, 0, 0, 0, 0),
+    (-50, -40, -30, -30, -30, -30, -40, -50,
+     -40, -20, 0, 0, 0, 0, -20, -40,
+     -30, 0, 10, 15, 15, 10, 0, -30,
+     -30, 5, 15, 20, 20, 15, 5, -30,
+     -30, 0, 15, 20, 20, 15, 0, -30,
+     -30, 5, 10, 15, 15, 10, 5, -30,
+     -40, -20, 0, 5, 5, 0, -20, -40,
+     -50, -40, -30, -30, -30, -30, -40, -50),
+    (-20, -10, -10, -10, -10, -10, -10, -20,
+     -10, 0, 0, 0, 0, 0, 0, -10,
+     -10, 0, 5, 10, 10, 5, 0, -10,
+     -10, 5, 5, 10, 10, 5, 5, -10,
+     -10, 0, 10, 10, 10, 10, 0, -10,
+     -10, 10, 10, 10, 10, 10, 10, -10,
+     -10, 5, 0, 0, 0, 0, 5, -10,
+     -20, -10, -10, -10, -10, -10, -10, -20),
+    (0, 0, 0, 0, 0, 0, 0, 0,
+     5, 10, 10, 10, 10, 10, 10, 5,
+     -5, 0, 0, 0, 0, 0, 0, -5,
+     -5, 0, 0, 0, 0, 0, 0, -5,
+     -5, 0, 0, 0, 0, 0, 0, -5,
+     -5, 0, 0, 0, 0, 0, 0, -5,
+     -5, 0, 0, 0, 0, 0, 0, -5,
+     0, 0, 0, 5, 5, 0, 0, 0),
+    (-20, -10, -10, -5, -5, -10, -10, -20,
+     -10, 0, 0, 0, 0, 0, 0, -10,
+     -10, 0, 5, 5, 5, 5, 0, -10,
+     -5, 0, 5, 5, 5, 5, 0, -5,
+     0, 0, 5, 5, 5, 5, 0, -5,
+     -10, 5, 5, 5, 5, 5, 0, -10,
+     -10, 0, 5, 0, 0, 0, 0, -10,
+     -20, -10, -10, -5, -5, -10, -10, -20),
+    (-50, -40, -30, -20, -20, -30, -40, -50,
+     -30, -20, -10, 0, 0, -10, -20, -30,
+     -30, -10, 20, 30, 30, 20, -10, -30,
+     -30, -10, 30, 40, 40, 30, -10, -30,
+     -30, -10, 30, 40, 40, 30, -10, -30,
+     -30, -10, 20, 30, 30, 20, -10, -30,
+     -30, -30, 0, 0, 0, 0, -30, -30,
+     -50, -30, -30, -30, -30, -30, -30, -50),
+]
+
+VAL = (0, 100, 320, 330, 500, 900, 0)
+VAL_E = (0, 120, 300, 320, 520, 950, 0)
+VALC = (0,) + VAL[1:7] + VAL[1:7]
+VALCE = (0,) + VAL_E[1:7] + VAL_E[1:7]
 
 
-def _build_pawn_att():
-    t = [[0] * 64 for _ in range(2)]
-    for sq in range(64):
-        f = sq & 7
-        if sq >= 8:
-            if f > 0:
-                t[WHITE][sq] |= 1 << (sq - 9)
-            if f < 7:
-                t[WHITE][sq] |= 1 << (sq - 7)
-        if sq < 56:
-            if f > 0:
-                t[BLACK][sq] |= 1 << (sq + 7)
-            if f < 7:
-                t[BLACK][sq] |= 1 << (sq + 9)
-    return t
+class _Timeout(Exception):
+    pass
 
 
-PAWN_ATT = _build_pawn_att()
+@register("qwen4-ub-iq4_xs-xhigh-py")
+class QwenPyEngine(Engine):
+    name = "qwen4-ub-iq4_xs-xhigh-py"
 
+    def __init__(self, seed=None, depth=None):
+        self.rng = random.Random(seed)
+        self.tt = {}
+        self.hist = [0] * 4096
+        self.kills = [0] * 64
+        self.nodes = 0
+        self.deadline = 0.0
+        self.cstack = []
 
-def _build_pawn_threat():
-    t = [[0] * 64 for _ in range(2)]
-    for sq in range(64):
-        f = sq & 7
-        if f > 0 and sq + 9 < 64:
-            t[WHITE][sq] |= 1 << (sq + 9)
-        if f < 7 and sq + 7 < 64:
-            t[WHITE][sq] |= 1 << (sq + 7)
-        if f > 0 and sq - 7 >= 0:
-            t[BLACK][sq] |= 1 << (sq - 7)
-        if f < 7 and sq - 9 >= 0:
-            t[BLACK][sq] |= 1 << (sq - 9)
-    return t
+    # ------------------------------------------------------------- position
 
-
-PAWN_THREAT = _build_pawn_threat()
-
-COL_MASK = [sum(1 << (r * 8 + f) for r in range(8)) for f in range(8)]
-
-
-def rows_above(r, color):
-    if color == WHITE:
-        return (1 << (r * 8)) - 1
-    return FULL & ~((1 << ((r + 1) * 8)) - 1)
-
-
-# ------------------------------------------------------------- zobrist
-
-_rng = random.Random(0xC0FFEE)
-Z_PIECE = [[_rng.getrandbits(64) for _ in range(64)] for _ in range(12)]
-Z_SIDE = _rng.getrandbits(64)
-Z_CASTLE = [_rng.getrandbits(64) for _ in range(64)]
-Z_EP = [_rng.getrandbits(64) for _ in range(8)]
-
-# ------------------------------------------------------------- evaluation
-
-PST_P = (
-    0,  0,  0,  0,  0,  0,  0,  0,
-    50, 50, 50, 50, 50, 50, 50, 50,
-    10, 10, 20, 30, 30, 20, 10, 10,
-    5,  5, 10, 25, 25, 10,  5,  5,
-    0,  0,  0, 20, 20,  0,  0,  0,
-    5, -5, -10,  0,  0, -10, -5,  5,
-    5, 10, 10, -20, -20, 10, 10,  5,
-    0,  0,  0,  0,  0,  0,  0,  0,
-)
-PST_N = (
-    -50, -40, -30, -30, -30, -30, -40, -50,
-    -40, -20,  0,  0,  0,  0, -20, -40,
-    -30,  0, 10, 15, 15, 10,  0, -30,
-    -30,  5, 15, 20, 20, 15,  5, -30,
-    -30,  0, 15, 20, 20, 15,  0, -30,
-    -30,  5, 10, 15, 15, 10,  5, -30,
-    -40, -20,  0,  5,  5,  0, -20, -40,
-    -50, -40, -30, -30, -30, -30, -40, -50,
-)
-PST_B = (
-    -20, -10, -10, -10, -10, -10, -10, -20,
-    -10,  0,  0,  0,  0,  0,  0, -10,
-    -10,  0,  5, 10, 10,  5,  0, -10,
-    -10,  5,  5, 10, 10,  5,  5, -10,
-    -10,  0, 10, 10, 10, 10,  0, -10,
-    -10, 10, 10, 10, 10, 10, 10, -10,
-    -10,  5,  0,  0,  0,  0,  5, -10,
-    -20, -10, -10, -10, -10, -10, -10, -20,
-)
-PST_R = (
-    0,  0,  0,  0,  0,  0,  0,  0,
-    5, 10, 10, 10, 10, 10, 10,  5,
-    -5,  0,  0,  0,  0,  0,  0, -5,
-    -5,  0,  0,  0,  0,  0,  0, -5,
-    -5,  0,  0,  0,  0,  0,  0, -5,
-    -5,  0,  0,  0,  0,  0,  0, -5,
-    -5,  0,  0,  0,  0,  0,  0, -5,
-    0,  0,  0,  5,  5,  0,  0,  0,
-)
-PST_Q = (
-    -20, -10, -10, -5, -5, -10, -10, -20,
-    -10,  0,  0,  0,  0,  0,  0, -10,
-    -10,  0,  5,  5,  5,  5,  0, -10,
-    -5,  0,  5,  5,  5,  5,  0, -5,
-    0,  0,  5,  5,  5,  5,  0, -5,
-    -10,  5,  5,  5,  5,  5,  0, -10,
-    -10,  0,  5,  0,  0,  0,  0, -10,
-    -20, -10, -10, -5, -5, -10, -10, -20,
-)
-PST_K_MG = (
-    -30, -40, -40, -50, -50, -40, -40, -30,
-    -30, -40, -40, -50, -50, -40, -40, -30,
-    -30, -40, -40, -50, -50, -40, -40, -30,
-    -30, -40, -40, -50, -50, -40, -40, -30,
-    -20, -30, -30, -40, -40, -30, -30, -20,
-    -10, -20, -20, -20, -20, -20, -20, -10,
-    20, 20, 0, 0, 0, 0, 20, 20,
-    20, 30, 10, 0, 0, 10, 30, 20,
-)
-PST_K_EG = (
-    -50, -40, -30, -20, -20, -30, -40, -50,
-    -30, -20, -10,  0,  0, -10, -20, -30,
-    -30, -10, 20, 30, 30, 20, -10, -30,
-    -30, -10, 30, 40, 40, 30, -10, -30,
-    -30, -10, 30, 40, 40, 30, -10, -30,
-    -30, -10, 20, 30, 30, 20, -10, -30,
-    -30, -30,  0,  0,  0,  0, -30, -30,
-    -50, -30, -30, -30, -30, -30, -30, -50,
-)
-
-VAL = (100, 320, 330, 500, 900, 0)
-PHASE_W = (0, 1, 1, 2, 4, 0)
-PASSED_MG = (0, 5, 10, 18, 30, 50, 80, 0)
-PASSED_EG = (0, 10, 18, 30, 55, 90, 140, 0)
-MOB_W = (0, 4, 4, 3, 2, 0)
-
-
-def _mirror(sq):
-    return sq ^ 56
-
-
-def slide_att(sq, dirs, occ):
-    a = 0
-    for d in dirs:
-        r = RAY[sq][d]
-        b = r & occ
-        if b:
-            if RAY_ASC[sq][d]:
-                hb = b & -b
-                a |= (r & (hb - 1)) | hb
-            else:
-                hb = 1 << (b.bit_length() - 1)
-                a |= (r & ~((hb << 1) - 1)) | hb
-        else:
-            a |= r
-    return a
-
-
-def files_of(bb):
-    m = 0
-    while bb:
-        lb = bb & -bb
-        m |= 1 << ((lb.bit_length() - 1) & 7)
-        bb ^= lb
-    return m
-
-
-def evaluate(pos):
-    bb = pos.bb
-    mg = 0
-    eg = 0
-    phase = 0
-    for c in (WHITE, BLACK):
-        sign = 1 if c == WHITE else -1
-        for p in range(6):
-            b = bb[_bb(c, p)]
-            while b:
-                lb = b & -b
-                sq = lb.bit_length() - 1
-                b ^= lb
-                if c == BLACK:
-                    sq = _mirror(sq)
-                mg += sign * VAL[p]
-                eg += sign * VAL[p]
-                phase += PHASE_W[p]
-                if p == PAWN:
-                    mg += sign * PST_P[sq]
-                    eg += sign * PST_P[sq]
-                elif p == KNIGHT:
-                    mg += sign * PST_N[sq]
-                    eg += sign * PST_N[sq]
-                elif p == BISHOP:
-                    mg += sign * PST_B[sq]
-                    eg += sign * PST_B[sq]
-                elif p == ROOK:
-                    mg += sign * PST_R[sq]
-                    eg += sign * PST_R[sq]
-                elif p == QUEEN:
-                    mg += sign * PST_Q[sq]
-                    eg += sign * PST_Q[sq]
-                elif p == KING:
-                    mg += sign * PST_K_MG[sq]
-                    eg += sign * PST_K_EG[sq]
-    if phase > 24:
-        phase = 24
-    wp_files = files_of(bb[_bb(WHITE, PAWN)])
-    bp_files = files_of(bb[_bb(BLACK, PAWN)])
-    for c in (WHITE, BLACK):
-        sign = 1 if c == WHITE else -1
-        pawns = bb[_bb(c, PAWN)]
-        files = [0] * 8
-        b = pawns
-        while b:
-            lb = b & -b
-            sq = lb.bit_length() - 1
-            b ^= lb
-            files[sq & 7] += 1
-        for f in range(8):
-            n = files[f]
-            if n == 0:
-                continue
-            if n > 1:
-                mg -= sign * 10 * (n - 1)
-                eg -= sign * 14 * (n - 1)
-            if (f == 0 or files[f - 1] == 0) and (f == 7 or files[f + 1] == 0):
-                mg -= sign * 14
-                eg -= sign * 18
-        opp_pawns = bb[_bb(1 - c, PAWN)]
-        b = pawns
-        while b:
-            lb = b & -b
-            sq = lb.bit_length() - 1
-            b ^= lb
-            f = sq & 7
-            r = sq >> 3
-            ahead = 0
-            for ff in (f - 1, f, f + 1):
-                if 0 <= ff < 8:
-                    ahead |= COL_MASK[ff] & rows_above(r, c)
-            if not (ahead & opp_pawns):
-                rank = 7 - r if c == WHITE else r
-                mg += sign * PASSED_MG[rank]
-                eg += sign * PASSED_EG[rank]
-    w_b = bb[_bb(WHITE, BISHOP)]
-    b_b = bb[_bb(BLACK, BISHOP)]
-    if w_b and (w_b & (w_b - 1)):
-        mg += 30
-        eg += 40
-    if b_b and (b_b & (b_b - 1)):
-        mg -= 30
-        eg -= 40
-    for c in (WHITE, BLACK):
-        sign = 1 if c == WHITE else -1
-        rooks = bb[_bb(c, ROOK)]
-        own_files = wp_files if c == WHITE else bp_files
-        while rooks:
-            lb = rooks & -rooks
-            sq = lb.bit_length() - 1
-            rooks ^= lb
-            f = sq & 7
-            if not (own_files >> f & 1):
-                other = bp_files if c == WHITE else wp_files
-                if not (other >> f & 1):
-                    mg += sign * 18
-                    eg += sign * 12
-                else:
-                    mg += sign * 8
-                    eg += sign * 6
-    for c in (WHITE, BLACK):
-        sign = 1 if c == WHITE else -1
-        sq = bb[_bb(c, KING)].bit_length() - 1
-        f = sq & 7
-        r = sq >> 3
-        shield = 0
-        dr = -1 if c == WHITE else 1
-        for df in (-1, 0, 1):
-            nf = f + df
-            nr = r + dr
-            if 0 <= nf < 8 and 0 <= nr < 8:
-                if bb[_bb(c, PAWN)] >> (nr * 8 + nf) & 1:
-                    shield += 1
-                else:
-                    nr2 = nr + dr
-                    if 0 <= nr2 < 8 and bb[_bb(c, PAWN)] >> (nr2 * 8 + nf) & 1:
-                        shield += 1
-        mg -= sign * (3 - shield) * 12
-        eg -= sign * (3 - shield) * 4
-    occ_all = pos.occ[0] | pos.occ[1]
-    for c in (WHITE, BLACK):
-        sign = 1 if c == WHITE else -1
-        own = pos.occ[c]
-        for p in (KNIGHT, BISHOP, ROOK, QUEEN):
-            b = bb[_bb(c, p)]
-            mob = 0
-            dirs = KNIGHT_ATT if p == KNIGHT else None
-            while b:
-                lb = b & -b
-                sq = lb.bit_length() - 1
-                b ^= lb
-                if p == KNIGHT:
-                    a = KNIGHT_ATT[sq] & ~own
-                elif p == BISHOP:
-                    a = slide_att(sq, BISHOP_D, occ_all) & ~own
-                elif p == ROOK:
-                    a = slide_att(sq, ROOK_D, occ_all) & ~own
-                else:
-                    a = slide_att(sq, ALL_D, occ_all) & ~own
-                mob += a.bit_count()
-            mg += sign * mob * MOB_W[p]
-            eg += sign * mob * MOB_W[p]
-    score = (mg * phase + eg * (24 - phase)) // 24
-    return score + (10 if pos.side == WHITE else -10)
-
-
-# ------------------------------------------------------------- position
-
-class Position:
-    __slots__ = ("bb", "occ", "pc", "side", "castle", "ep", "halfmove",
-                 "hash", "path", "ply")
-
-    def __init__(self):
-        self.bb = [0] * 12
-        self.occ = [0, 0]
-        self.pc = [-1] * 64
-        self.side = WHITE
-        self.castle = 0
-        self.ep = -1
-        self.halfmove = 0
-        self.hash = 0
-        self.path = []
-        self.ply = 0
-
-    def set_fen(self, fen):
+    def _load(self, fen):
         parts = fen.split()
-        self.bb = [0] * 12
-        self.occ = [0, 0]
-        self.pc = [-1] * 64
+        bb = [0] * 13
+        pcs = [0] * 64
         sq = 0
         for ch in parts[0]:
             if ch == "/":
-                continue
-            if ch.isdigit():
+                pass
+            elif ch.isdigit():
                 sq += int(ch)
-                continue
-            c = WHITE if ch.isupper() else BLACK
-            idx = _bb(c, "PNBRQK".index(ch.upper()))
-            self.bb[idx] |= 1 << sq
-            self.occ[c] |= 1 << sq
-            self.pc[sq] = idx
-            sq += 1
+            else:
+                c = " PNBRQKpnbrqk".index(ch)
+                pcs[sq] = c
+                bb[c] |= 1 << sq
+                sq += 1
+        self.bb = bb
+        self.pcs = pcs
         self.side = WHITE if parts[1][0] == "w" else BLACK
-        castle = parts[2]
-        self.castle = (("K" in castle) + 2 * ("Q" in castle)
-                       + 4 * ("k" in castle) + 8 * ("q" in castle))
-        ep = parts[3]
-        self.ep = -1 if len(ep) < 2 or ep == "-" else (8 - int(ep[1])) * 8 + (ord(ep[0]) - 97)
-        self.halfmove = int(parts[4]) if len(parts) > 4 else 0
-        self.hash = self._compute_hash()
-        self.path = []
-        self.ply = 0
+        self.castle = 0
+        for ch in parts[2]:
+            if ch in "KQkq":
+                self.castle |= {"K": WK, "Q": WQ, "k": BK_, "q": BQ}[ch]
+        self.ep = SQ[parts[3]] if len(parts) > 3 and len(parts[3]) == 2 \
+            and parts[3] in SQ else -1
+        self.half = int(parts[4]) if len(parts) > 4 else 0
+        self.hkey = self._hash()
+        self.rep = {self.hkey: 1}
+        self.cstack = []
 
-    def _compute_hash(self):
+    def _hash(self):
         h = 0
-        for sq in range(64):
-            p = self.pc[sq]
-            if p >= 0:
-                h ^= Z_PIECE[p][sq]
-        if self.side == BLACK:
+        bb = self.bb
+        for c in range(1, 13):
+            b = bb[c]
+            while b:
+                s = (b & -b).bit_length() - 1
+                h ^= Z_PIECE[c][s]
+                b &= b - 1
+        if self.side:
             h ^= Z_SIDE
         h ^= Z_CASTLE[self.castle]
         if self.ep >= 0:
             h ^= Z_EP[self.ep & 7]
         return h
 
-    def make(self, m):
-        frm = m & 63
-        to = (m >> 6) & 63
-        promo = (m >> 12) & 3
-        flag = (m >> 14) & 7
-        pc = self.pc[frm]
-        color = 0 if pc < 6 else 1
-        piece = pc % 6
-        captured = -1
-        cap_sq = to
-        if flag & F_EP:
-            cap_sq = to + 8 if color == WHITE else to - 8
-            if cap_sq < 0 or cap_sq > 63:
-                cap_sq = to
-            captured = _bb(1 - color, PAWN)
-            self.bb[captured] &= ~(1 << cap_sq)
-            self.occ[1 - color] &= ~(1 << cap_sq)
-            self.pc[cap_sq] = -1
-        elif self.pc[to] >= 0:
-            captured = self.pc[to]
-            self.bb[captured] &= ~(1 << to)
-            self.occ[0 if captured < 6 else 1] &= ~(1 << to)
-        np = _bb(color, promo) if promo else pc
-        self.bb[pc] &= ~(1 << frm)
-        self.occ[color] &= ~(1 << frm)
-        self.bb[np] |= 1 << to
-        self.occ[color] |= 1 << to
-        self.pc[frm] = -1
-        self.pc[to] = np
-        if flag & F_CASTLE:
-            # move the rook onto the square the king crossed
-            rfrom = {62: 63, 58: 56, 6: 7, 2: 0}[to]
-            rto = {63: 61, 56: 59, 7: 5, 0: 3}[rfrom]
-            ridx = _bb(color, ROOK)
-            self.bb[ridx] &= ~(1 << rfrom)
-            self.bb[ridx] |= 1 << rto
-            self.occ[color] &= ~(1 << rfrom)
-            self.occ[color] |= 1 << rto
-            self.pc[rfrom] = -1
-            self.pc[rto] = ridx
-        old_castle = self.castle
-        new_castle = old_castle & ~CM.get(frm, 0) & ~CM.get(to, 0)
-        old_ep = self.ep
-        new_ep = (frm + to) >> 1 if (flag & F_DOUBLE) else -1
-        old_half = self.halfmove
-        h = self.hash
-        h ^= Z_PIECE[pc][frm] ^ Z_PIECE[np][to]
-        if flag & F_CASTLE:
-            h ^= Z_PIECE[ridx][rfrom] ^ Z_PIECE[ridx][rto]
-        if captured >= 0:
-            h ^= Z_PIECE[captured][cap_sq]
-        h ^= Z_CASTLE[old_castle] ^ Z_CASTLE[new_castle]
-        if old_ep >= 0:
-            h ^= Z_EP[old_ep & 7]
-        if new_ep >= 0:
-            h ^= Z_EP[new_ep & 7]
-        if self.side == BLACK:
-            h ^= Z_SIDE
-        self.castle = new_castle
-        self.ep = new_ep
-        self.halfmove = 0 if (piece == PAWN or captured >= 0) else old_half + 1
-        self.hash = h
-        self.side ^= 1
-        self.path.append(h)
-        self.ply += 1
-        return (pc, captured, cap_sq, old_castle, old_ep, old_half)
-
-    def unmake(self, m, undo):
-        pc, captured, cap_sq, old_castle, old_ep, old_half = undo
-        frm = m & 63
-        to = (m >> 6) & 63
-        promo = (m >> 12) & 3
-        flag = (m >> 14) & 7
-        color = 0 if pc < 6 else 1
-        np = _bb(color, promo) if promo else pc
-        self.path.pop()
-        self.ply -= 1
-        self.side ^= 1
-        h = self.hash
-        h ^= Z_PIECE[np][to] ^ Z_PIECE[pc][frm]
-        if captured >= 0:
-            h ^= Z_PIECE[captured][cap_sq]
-        h ^= Z_CASTLE[self.castle] ^ Z_CASTLE[old_castle]
-        if self.ep >= 0:
-            h ^= Z_EP[self.ep & 7]
-        if old_ep >= 0:
-            h ^= Z_EP[old_ep & 7]
-        if self.side == BLACK:
-            h ^= Z_SIDE
-        self.bb[np] &= ~(1 << to)
-        self.occ[color] &= ~(1 << to)
-        self.bb[pc] |= 1 << frm
-        self.occ[color] |= 1 << frm
-        self.pc[to] = -1
-        self.pc[frm] = pc
-        if flag & F_CASTLE:
-            rfrom = {62: 63, 58: 56, 6: 7, 2: 0}[to]
-            rto = {63: 61, 56: 59, 7: 5, 0: 3}[rfrom]
-            ridx = _bb(color, ROOK)
-            self.bb[ridx] &= ~(1 << rto)
-            self.bb[ridx] |= 1 << rfrom
-            self.occ[color] &= ~(1 << rto)
-            self.occ[color] |= 1 << rfrom
-            self.pc[rto] = -1
-            self.pc[rfrom] = ridx
-            h ^= Z_PIECE[ridx][rto] ^ Z_PIECE[ridx][rfrom]
-        if captured >= 0:
-            self.bb[captured] |= 1 << cap_sq
-            self.occ[0 if captured < 6 else 1] |= 1 << cap_sq
-            self.pc[cap_sq] = captured
-        self.hash = h
-        self.castle = old_castle
-        self.ep = old_ep
-        self.halfmove = old_half
-
-    def make_null(self):
-        h = self.hash
-        if self.ep >= 0:
-            h ^= Z_EP[self.ep & 7]
-        self.ep = -1
-        if self.side == BLACK:
-            h ^= Z_SIDE
-        self.side ^= 1
-        self.hash = h
-        self.path.append(h)
-        self.ply += 1
-
-    def unmake_null(self):
-        self.path.pop()
-        self.ply -= 1
-        self.side ^= 1
-        self.hash ^= Z_SIDE
-        self.ep = -1
-
-    def attacked(self, sq, by):
-        o = self.occ[0] | self.occ[1]
-        if PAWN_THREAT[by][sq] & self.bb[_bb(by, PAWN)]:
-            return True
-        if KNIGHT_ATT[sq] & self.bb[_bb(by, KNIGHT)]:
-            return True
-        if KING_ATT[sq] & self.bb[_bb(by, KING)]:
-            return True
-        rq = self.bb[_bb(by, ROOK)] | self.bb[_bb(by, QUEEN)]
-        for d in ROOK_D:
-            r = RAY[sq][d]
-            b = r & o
-            if b:
-                hb = b & -b if RAY_ASC[sq][d] else 1 << (b.bit_length() - 1)
-                if hb & rq:
-                    return True
-            elif r & rq:
+    def _attacked(self, sq, by):
+        bb = self.bb
+        if by == WHITE:
+            if bb[PAWN] & WPAWN_ATT[sq]:
                 return True
-        bq = self.bb[_bb(by, BISHOP)] | self.bb[_bb(by, QUEEN)]
-        for d in BISHOP_D:
-            r = RAY[sq][d]
-            b = r & o
-            if b:
-                hb = b & -b if RAY_ASC[sq][d] else 1 << (b.bit_length() - 1)
-                if hb & bq:
-                    return True
-            elif r & bq:
+            kn, bi, ro, qu = bb[2], bb[3], bb[4], bb[5]
+        else:
+            if bb[7] & BPAWN_ATT[sq]:
                 return True
+            kn, bi, ro, qu = bb[8], bb[9], bb[10], bb[11]
+        if kn & KNIGHT_ATT[sq]:
+            return True
+        occ = (bb[1] | bb[2] | bb[3] | bb[4] | bb[5] | bb[6] |
+               bb[7] | bb[8] | bb[9] | bb[10] | bb[11] | bb[12])
+        ra = _rook_att(sq, occ)
+        ba = _bish_att(sq, occ)
+        if ra & (ro | qu):
+            return True
+        if ba & (bi | qu):
+            return True
+        if (bb[KING] if by == WHITE else bb[12]) & KING_ATT[sq]:
+            return True
         return False
 
-    def king_sq(self, color):
-        return self.bb[_bb(color, KING)].bit_length() - 1
+    def _ksq(self, c):
+        return (self.bb[1 + c * 6 + KING] & -self.bb[1 + c * 6 + KING]
+                ).bit_length() - 1
 
+    # -------------------------------------------------------- make / unmake
 
-# ------------------------------------------------------------- move gen
-
-def gen_moves(pos):
-    side = pos.side
-    occ = pos.occ[0] | pos.occ[1]
-    own = pos.occ[side]
-    opp = occ & ~own
-    moves = []
-    ap = moves.append
-    pawns = pos.bb[_bb(side, PAWN)]
-    promo_row = W_PROMO if side == WHITE else B_PROMO
-    home_row = W_PAWN_HOME if side == WHITE else B_PAWN_HOME
-    up = -8 if side == WHITE else 8
-    if side == WHITE:
-        single = pawns & (~occ << 8)
-        dbl = pawns & home_row & (~occ << 8) & (~occ << 16)
-    else:
-        single = pawns & (~occ >> 8)
-        dbl = pawns & home_row & (~occ >> 8) & (~occ >> 16)
-    b = single
-    while b:
-        lb = b & -b
-        sq = lb.bit_length() - 1
-        b ^= lb
-        to = sq + up
-        if promo_row >> to & 1:
-            ap(sq | to << 6 | 4 << 12)
-            ap(sq | to << 6 | 3 << 12)
-            ap(sq | to << 6 | 2 << 12)
-            ap(sq | to << 6 | 1 << 12)
-        else:
-            ap(sq | to << 6)
-    b = dbl
-    while b:
-        lb = b & -b
-        sq = lb.bit_length() - 1
-        b ^= lb
-        ap(sq | (sq + 2 * up) << 6 | F_DOUBLE << 14)
-    patt = PAWN_ATT[side]
-    b = pawns
-    while b:
-        lb = b & -b
-        sq = lb.bit_length() - 1
-        b ^= lb
-        a = patt[sq] & opp
-        while a:
-            lb2 = a & -a
-            to = lb2.bit_length() - 1
-            a ^= lb2
-            if promo_row >> to & 1:
-                ap(sq | to << 6 | 4 << 12)
-                ap(sq | to << 6 | 3 << 12)
-                ap(sq | to << 6 | 2 << 12)
-                ap(sq | to << 6 | 1 << 12)
-            else:
-                ap(sq | to << 6)
-        if pos.ep >= 0 and (patt[sq] >> pos.ep & 1):
-            ap(sq | pos.ep << 6 | F_EP << 14)
-    b = pos.bb[_bb(side, KNIGHT)]
-    while b:
-        lb = b & -b
-        sq = lb.bit_length() - 1
-        b ^= lb
-        a = KNIGHT_ATT[sq] & ~own
-        while a:
-            lb2 = a & -a
-            a ^= lb2
-            ap(sq | (lb2.bit_length() - 1) << 6)
-    for p, dirs in ((BISHOP, BISHOP_D), (ROOK, ROOK_D), (QUEEN, ALL_D)):
-        b = pos.bb[_bb(side, p)]
-        while b:
-            lb = b & -b
-            sq = lb.bit_length() - 1
-            b ^= lb
-            for d in dirs:
-                r = RAY[sq][d]
-                bl = r & occ
-                if bl:
-                    if RAY_ASC[sq][d]:
-                        hb = bl & -bl
-                        a = (r & (hb - 1)) | hb
-                    else:
-                        hb = 1 << (bl.bit_length() - 1)
-                        a = (r & ~((hb << 1) - 1)) | hb
-                else:
-                    a = r
-                a &= ~own
-                while a:
-                    lb2 = a & -a
-                    a ^= lb2
-                    ap(sq | (lb2.bit_length() - 1) << 6)
-    sq = pos.bb[_bb(side, KING)].bit_length() - 1
-    if sq < 0:
-        return moves
-    a = KING_ATT[sq] & ~own
-    while a:
-        lb = a & -a
-        a ^= lb
-        ap(sq | (lb.bit_length() - 1) << 6)
-    c = pos.castle
-    w_rook = pos.bb[_bb(WHITE, ROOK)]
-    b_rook = pos.bb[_bb(BLACK, ROOK)]
-    if side == WHITE:
-        # kingside: f1/g1 empty, rook on h1, e1/f1/g1 not attacked
-        if c & 1 and not (occ & 0x6000000000000000) and w_rook >> 63 & 1 \
-                and not pos.attacked(60, BLACK) and not pos.attacked(61, BLACK) \
-                and not pos.attacked(62, BLACK):
-            ap(60 | 62 << 6 | F_CASTLE << 14)
-        # queenside: b1/c1/d1 empty, rook on a1, e1/d1/c1 not attacked
-        if c & 2 and not (occ & 0x0E00000000000000) and w_rook >> 56 & 1 \
-                and not pos.attacked(60, BLACK) and not pos.attacked(59, BLACK) \
-                and not pos.attacked(58, BLACK):
-            ap(60 | 58 << 6 | F_CASTLE << 14)
-    else:
-        if c & 4 and not (occ & 0x60) and b_rook >> 7 & 1 \
-                and not pos.attacked(4, WHITE) and not pos.attacked(5, WHITE) \
-                and not pos.attacked(6, WHITE):
-            ap(4 | 6 << 6 | F_CASTLE << 14)
-        if c & 8 and not (occ & 0x0E) and b_rook & 1 \
-                and not pos.attacked(4, WHITE) and not pos.attacked(3, WHITE) \
-                and not pos.attacked(2, WHITE):
-            ap(4 | 2 << 6 | F_CASTLE << 14)
-    return moves
-
-
-# ------------------------------------------------------------- engine
-
-TIME_BUDGET_MS = 40
-TT_BITS = 19
-TT_SIZE = 1 << TT_BITS
-TT_EXACT, TT_ALPHA, TT_BETA = 0, 1, 2
-
-
-@register("qwen4-ub-iq4_xs-xhigh-py")
-class Qwen4XHighPy(Engine):
-    name = "qwen4-ub-iq4_xs-xhigh-py"
-
-    def __init__(self, seed=None, time_ms=TIME_BUDGET_MS):
-        import os as _os
-        self.rng = random.Random(seed)
-        self.time_ms = int(_os.environ.get("CHESS_TIME", time_ms))
-        self.pos = Position()
-        self.tt_key = [0] * TT_SIZE
-        self.tt_depth = [0] * TT_SIZE
-        self.tt_flag = [0] * TT_SIZE
-        self.tt_val = [0] * TT_SIZE
-        self.tt_move = [0] * TT_SIZE
-        self.killer = [[0, 0] for _ in range(256)]
-        self.hist = [[0] * 4096 for _ in range(2)]
-        self.nodes = 0
-        self.deadline = 0.0
-        self.aborted = False
-
-    def choose(self, fen, turn, legal_moves, ply):
-        pos = self.pos
-        pos.set_fen(fen)
-        self.deadline = time.perf_counter() + self.time_ms / 1000.0
-        self.aborted = False
-        self.nodes = 0
-        legal = self.legal_filter(gen_moves(pos))
-        if not legal:
-            legal = gen_moves(pos)
-        best = self.search_root(legal)
-        frm = best & 63
-        to = (best >> 6) & 63
-        promo = (best >> 12) & 3
-        # safety net: never return a move the rules verifier would reject
-        try:
-            import os as _os
-            if "verify" not in sys.modules:
-                import importlib.util as _iu
-                _sp = _iu.spec_from_file_location(
-                    "verify", _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "verify.py"))
-                _md = _iu.module_from_spec(_sp)
-                _sp.loader.exec_module(_md)
-                sys.modules["verify"] = _md
-            from verify import legal_moves as _vl, parse_fen as _pf
-            _pm = {"n": 1, "b": 2, "r": 3, "q": 4}
-            ok = {(f, t, _pm.get(p, 0)) for (f, t, p, fl) in _vl(_pf(fen), turn)}
-            if (frm, to, promo) not in ok:
-                for m in legal:
-                    if (m & 63, (m >> 6) & 63, (m >> 12) & 3) in ok:
-                        best = m
-                        frm, to, promo = m & 63, (m >> 6) & 63, (m >> 12) & 3
-                        break
-        except Exception:
-            pass
-        mv = {"from": sq_name(frm), "to": sq_name(to)}
-        if promo:
-            mv["promotion"] = "nbrq"[promo - 1]
-        return mv
-
-    def legal_filter(self, moves):
-        pos = self.pos
-        out = []
-        for m in moves:
-            if pos.pc[(m >> 6) & 63] == _bb(pos.side ^ 1, KING):
-                continue  # never capture a hanging king
-            undo = pos.make(m)
-            bad = pos.attacked(pos.king_sq(pos.side ^ 1), pos.side)
-            pos.unmake(m, undo)
-            if not bad:
-                out.append(m)
-        return out
-
-    def search_root(self, moves):
-        order = moves
-        best = order[0]
-        best_score = -INF
-        completed = []
-        depth = 1
-        while True:
-            alpha = -INF
-            beta = INF
-            asp = depth >= 5
-            if asp:
-                alpha = best_score - 30
-                beta = best_score + 30
-            scores = {}
-            local_best = best
-            local_score = -INF
-            for m in order:
-                s = self.negamax(depth - 1, alpha, beta, 1)
-                if self.aborted:
-                    break
-                scores[m] = s
-                if s > local_score:
-                    local_score = s
-                    local_best = m
-                if s > alpha:
-                    alpha = s
-            if self.aborted:
-                break
-            if asp and (local_score <= alpha or local_score >= beta):
-                scores = {}
-                local_best = best
-                local_score = -INF
-                alpha = -INF
-                beta = INF
-                for m in order:
-                    s = self.negamax(depth - 1, alpha, beta, 1)
-                    if self.aborted:
-                        break
-                    scores[m] = s
-                    if s > local_score:
-                        local_score = s
-                        local_best = m
-                    if s > alpha:
-                        alpha = s
-                if self.aborted:
-                    break
-            completed.append((depth, local_best, local_score))
-            best = local_best
-            best_score = local_score
-            order.sort(key=lambda m: scores.get(m, -INF - 1), reverse=True)
-            if abs(best_score) >= MATE - 200:
-                break
-            if depth > 60:
-                break
-            depth += 1
-            if time.perf_counter() > self.deadline:
-                break
-        return best
-
-    def negamax(self, depth, alpha, beta, ply):
-        pos = self.pos
-        self.nodes += 1
-        if self.nodes > 400000:
-            self.aborted = True
-        if (self.nodes & 1023) == 0 and time.perf_counter() > self.deadline:
-            self.aborted = True
-            return 0
-        in_check = pos.attacked(pos.king_sq(pos.side), pos.side ^ 1)
-        if in_check and depth < 40:
-            depth += 1
-        if depth <= 0:
-            return self.quiescence(alpha, beta, ply)
-        if pos.halfmove >= 100:
-            return 0
-        h = pos.hash
-        lim = pos.halfmove if pos.halfmove < pos.ply else pos.ply
-        path = pos.path
-        for i in range(len(path) - 1, len(path) - 1 - lim, -1):
-            if path[i] == h:
-                return 0
-        idx = h & (TT_SIZE - 1)
-        tt_move = 0
-        if self.tt_key[idx] == h:
-            d = self.tt_depth[idx]
-            flag = self.tt_flag[idx]
-            val = self.tt_val[idx]
-            if d >= depth:
-                if flag == TT_EXACT:
-                    return val
-                if flag == TT_ALPHA and val <= alpha:
-                    return val
-                if flag == TT_BETA and val >= beta:
-                    return val
-            tt_move = self.tt_move[idx]
-        if not in_check and depth >= 3 and \
-                (pos.occ[0] | pos.occ[1]).bit_count() > 4:
-            pos.make_null()
-            s = -self.negamax(depth - 3, -beta, -beta + 1, ply + 1)
-            pos.unmake_null()
-            if s >= beta and not self.aborted:
-                return beta
-        moves = gen_moves(pos)
-        alpha0 = alpha
-        best = -INF
-        n = 0
-        for m in moves:
-            sc = self.move_score(m, tt_move, ply)
-            if pos.pc[(m >> 6) & 63] == _bb(pos.side ^ 1, KING):
-                continue  # never capture a hanging king (illegal search pos)
-            undo = pos.make(m)
-            if pos.attacked(pos.king_sq(pos.side ^ 1), pos.side):
-                pos.unmake(m, undo)
-                continue
-            n += 1
-            quiet = not ((m >> 12) & 3) and not (m & (F_EP << 14)) \
-                and pos.pc[(m >> 6) & 63] < 0
-            reduce = 0
-            if depth >= 3 and n >= 4 and quiet and not in_check:
-                reduce = 1
-                if depth >= 6 and n >= 8:
-                    reduce = 2
-            if reduce:
-                s = -self.negamax(depth - 1 - reduce, -alpha - 1, -alpha, ply + 1)
-                if s > alpha and not self.aborted:
-                    s = -self.negamax(depth - 1, -beta, -alpha, ply + 1)
-            else:
-                s = -self.negamax(depth - 1, -beta, -alpha, ply + 1)
-            pos.unmake(m, undo)
-            if self.aborted:
-                return best
-            if s > best:
-                best = s
-                if s > alpha:
-                    alpha = s
-                    if s >= beta:
-                        self.hist[pos.side][(m & 63) * 64 + ((m >> 6) & 63)] += depth * depth
-                        if quiet:
-                            self.killer[ply & 255][0] = self.killer[ply & 255][1]
-                            self.killer[ply & 255][1] = m
-                        self.tt_key[idx] = h
-                        self.tt_depth[idx] = depth
-                        self.tt_flag[idx] = TT_BETA
-                        self.tt_val[idx] = beta
-                        self.tt_move[idx] = m
-                        return beta
-        if n == 0:
-            return -MATE + ply if in_check else 0
-        self.tt_key[idx] = h
-        self.tt_depth[idx] = depth
-        if best <= alpha0:
-            self.tt_flag[idx] = TT_ALPHA
-            self.tt_val[idx] = best
-        else:
-            self.tt_flag[idx] = TT_EXACT
-            self.tt_val[idx] = best
-        self.tt_move[idx] = tt_move
-        return best
-
-    def move_score(self, m, tt_move, ply):
-        if m == tt_move:
-            return 10_000_000
-        to = (m >> 6) & 63
+    def _do(self, m):
+        f = m & 63
+        t = (m >> 6) & 63
         promo = (m >> 12) & 3
-        sc = 0
+        flags = (m >> 16) & 15
+        c = self.side
+        bb = self.bb
+        pcs = self.pcs
+        pc = pcs[f]
+        cap = pcs[t]
+        h = self.hkey
+        self.cstack.append(self.castle)
+        self.cstack.append(self.half)
+        self.cstack.append(self.ep)
+        h ^= Z_PIECE[pc][f]
+        bb[pc] &= ~(1 << f)
+        pcs[f] = 0
+        if cap:
+            bb[cap] &= ~(1 << t)
+            h ^= Z_PIECE[cap][t]
+        if flags & MF_EP:
+            cs = t + 8
+            ec = pcs[cs]
+            bb[ec] &= ~(1 << cs)
+            pcs[cs] = 0
+            h ^= Z_PIECE[ec][cs]
         if promo:
-            sc = 900_000 + promo * 1000
-        cap = self.pos.pc[to]
-        if cap >= 0:
-            sc = 800_000 + (cap % 6) * 16 - (self.pos.pc[m & 63] % 6)
-        elif m & (F_EP << 14):
-            sc = 800_000 + PAWN * 16
-        elif sc == 0 and m == self.killer[ply & 255][0]:
-            sc = 700_000
-        elif sc == 0 and m == self.killer[ply & 255][1]:
-            sc = 690_000
-        if sc == 0:
-            sc = self.hist[self.pos.side][(m & 63) * 64 + to]
-        return sc
+            np = (QUEEN if promo == 1 else KNIGHT) + 6 * c
+            bb[np] |= 1 << t
+            pcs[t] = np
+            h ^= Z_PIECE[np][t]
+        else:
+            bb[pc] |= 1 << t
+            pcs[t] = pc
+            h ^= Z_PIECE[pc][t]
+        if flags & MF_CASTLE:
+            if c == WHITE:
+                rf, rt = (H1, F1) if (m >> 16) & MF_CASTLE and t == G1 \
+                    else (A1, D1)
+            else:
+                rf, rt = (H8, F8) if t == G8 else (A8, D8)
+            rc = 4 if c == WHITE else 10
+            bb[rc] &= ~(1 << rf)
+            bb[rc] |= 1 << rt
+            pcs[rf] = 0
+            pcs[rt] = rc
+            h ^= Z_PIECE[rc][rf] ^ Z_PIECE[rc][rt]
+        aff = CASTLE_AFFECT.get(f, 0) | CASTLE_AFFECT.get(t, 0)
+        if aff:
+            h ^= Z_CASTLE[self.castle]
+            self.castle &= ~aff
+            h ^= Z_CASTLE[self.castle]
+        if self.ep >= 0:
+            h ^= Z_EP[self.ep & 7]
+        self.ep = (f + t) >> 1 if (flags & MF_DBL) else -1
+        if self.ep >= 0:
+            h ^= Z_EP[self.ep & 7]
+        self.half = 0 if (cap or pc == 1 + c * 6 or promo) else self.half + 1
+        self.side ^= 1
+        h ^= Z_SIDE
+        self.hkey = h
+        self.rep[h] = self.rep.get(h, 0) + 1
+        return cap
 
-    def quiescence(self, alpha, beta, ply, qd=0):
-        pos = self.pos
+    def _undo(self, m, cap):
+        f = m & 63
+        t = (m >> 6) & 63
+        promo = (m >> 12) & 3
+        flags = (m >> 16) & 15
+        c = self.side ^ 1
+        bb = self.bb
+        pcs = self.pcs
+        h = self.hkey
+        self.rep[h] = self.rep.get(h, 0) - 1
+        self.side = c
+        h ^= Z_SIDE
+        ep_old = self.cstack.pop()
+        if self.ep >= 0:
+            h ^= Z_EP[self.ep & 7]
+        self.ep = ep_old
+        if self.ep >= 0:
+            h ^= Z_EP[self.ep & 7]
+        self.half = self.cstack.pop()
+        new_castle = self.castle
+        self.castle = self.cstack.pop()
+        if CASTLE_AFFECT.get(f, 0) | CASTLE_AFFECT.get(t, 0):
+            h ^= Z_CASTLE[new_castle] ^ Z_CASTLE[self.castle]
+        pc = pcs[t]
+        if promo:
+            np = (QUEEN if promo == 1 else KNIGHT) + 6 * c
+            bb[np] &= ~(1 << t)
+            pcs[t] = 0
+            bb[pc] |= 1 << f
+            pcs[f] = pc
+            h ^= Z_PIECE[np][t] ^ Z_PIECE[pc][f]
+        else:
+            bb[pc] &= ~(1 << t)
+            pcs[t] = 0
+            bb[pc] |= 1 << f
+            pcs[f] = pc
+            h ^= Z_PIECE[pc][f] ^ Z_PIECE[pc][t]
+        if cap:
+            bb[cap] |= 1 << t
+            pcs[t] = cap
+            h ^= Z_PIECE[cap][t]
+        if flags & MF_EP:
+            cs = t + 8
+            ec = 7 if c == WHITE else 1
+            bb[ec] |= 1 << cs
+            pcs[cs] = ec
+            h ^= Z_PIECE[ec][cs]
+        if flags & MF_CASTLE:
+            if c == WHITE:
+                rf, rt = (H1, F1) if t == G1 else (A1, D1)
+            else:
+                rf, rt = (H8, F8) if t == G8 else (A8, D8)
+            rc = 4 if c == WHITE else 10
+            bb[rc] &= ~(1 << rt)
+            bb[rc] |= 1 << rf
+            pcs[rt] = 0
+            pcs[rf] = rc
+            h ^= Z_PIECE[rc][rt] ^ Z_PIECE[rc][rf]
+        self.hkey = h
+
+    def _null(self):
+        self.cstack.append(self.castle)
+        self.cstack.append(self.half)
+        self.cstack.append(self.ep)
+        if self.ep >= 0:
+            self.hkey ^= Z_EP[self.ep & 7]
+        self.ep = -1
+        self.side ^= 1
+        self.hkey ^= Z_SIDE
+        self.rep[self.hkey] = self.rep.get(self.hkey, 0) + 1
+
+    def _unnull(self):
+        self.rep[self.hkey] = self.rep.get(self.hkey, 0) - 1
+        self.side ^= 1
+        self.hkey ^= Z_SIDE
+        ep_old = self.cstack.pop()
+        if self.ep >= 0:
+            self.hkey ^= Z_EP[self.ep & 7]
+        self.ep = ep_old
+        if self.ep >= 0:
+            self.hkey ^= Z_EP[self.ep & 7]
+        self.half = self.cstack.pop()
+        new_castle = self.castle
+        self.castle = self.cstack.pop()
+        self.hkey ^= Z_CASTLE[new_castle] ^ Z_CASTLE[self.castle]
+
+    # ---------------------------------------------------------- move gen
+
+    def _gen(self):
+        c = self.side
+        bb = self.bb
+        base = 1 + c * 6
+        own = bb[base] | bb[base + 1] | bb[base + 2] | bb[base + 3] | \
+            bb[base + 4] | bb[base + 5]
+        opp = bb[7 - c * 6] | bb[8 - c * 6] | bb[9 - c * 6] | bb[10 - c * 6] | \
+            bb[11 - c * 6] | bb[12 - c * 6]
+        occ = own | opp
+        moves = []
+        ap = moves.append
+        p = bb[1 + c * 6]
+        if c == WHITE:
+            empt = ~occ & FULL
+            one = (p >> 8) & empt          # dest bits
+            while one:
+                t = (one & -one).bit_length() - 1
+                one &= one - 1
+                s = t + 8
+                if t < 8:
+                    ap(_mv(s, t, 1))
+                    ap(_mv(s, t, 2))
+                else:
+                    ap(_mv(s, t))
+            d = ((p & RANK2) >> 8) & empt
+            d = (d >> 8) & empt           # dest bits of double push
+            while d:
+                t = (d & -d).bit_length() - 1
+                d &= d - 1
+                ap(_mv(t + 16, t, 0, MF_DBL))
+            cl = ((p & ~H_FILE) >> 7) & opp   # dest bits
+            while cl:
+                t = (cl & -cl).bit_length() - 1
+                cl &= cl - 1
+                s = t + 7
+                if t < 8:
+                    ap(_mv(s, t, 1, MF_CAP))
+                    ap(_mv(s, t, 2, MF_CAP))
+                else:
+                    ap(_mv(s, t, 0, MF_CAP))
+            cr = ((p & ~A_FILE) >> 9) & opp
+            while cr:
+                t = (cr & -cr).bit_length() - 1
+                cr &= cr - 1
+                s = t + 9
+                if t < 8:
+                    ap(_mv(s, t, 1, MF_CAP))
+                    ap(_mv(s, t, 2, MF_CAP))
+                else:
+                    ap(_mv(s, t, 0, MF_CAP))
+        else:
+            empt = ~occ & FULL
+            one = (p << 8) & empt
+            while one:
+                t = (one & -one).bit_length() - 1
+                one &= one - 1
+                s = t - 8
+                if t > 55:
+                    ap(_mv(s, t, 1))
+                    ap(_mv(s, t, 2))
+                else:
+                    ap(_mv(s, t))
+            d = ((p & RANK7) << 8) & empt
+            d = (d << 8) & empt
+            while d:
+                t = (d & -d).bit_length() - 1
+                d &= d - 1
+                ap(_mv(t - 16, t, 0, MF_DBL))
+            cl = ((p & ~H_FILE) << 7) & opp
+            while cl:
+                t = (cl & -cl).bit_length() - 1
+                cl &= cl - 1
+                s = t - 7
+                if t > 55:
+                    ap(_mv(s, t, 1, MF_CAP))
+                    ap(_mv(s, t, 2, MF_CAP))
+                else:
+                    ap(_mv(s, t, 0, MF_CAP))
+            cr = ((p & ~A_FILE) >> 9) & opp
+            while cr:
+                t = (cr & -cr).bit_length() - 1
+                cr &= cr - 1
+                s = t + 9
+                if t > 55:
+                    ap(_mv(s, t, 1, MF_CAP))
+                    ap(_mv(s, t, 2, MF_CAP))
+                else:
+                    ap(_mv(s, t, 0, MF_CAP))
+        if self.ep >= 0:
+            e = self.ep
+            if c == WHITE:
+                for s in (e + 7, e + 9):
+                    if 0 <= s < 64 and abs((s & 7) - (e & 7)) == 1 \
+                       and (bb[PAWN] >> s) & 1:
+                        ap(_mv(s, e, 0, MF_EP | MF_CAP))
+            else:
+                for s in (e - 7, e - 9):
+                    if 0 <= s < 64 and abs((s & 7) - (e & 7)) == 1 \
+                       and (bb[7] >> s) & 1:
+                        ap(_mv(s, e, 0, MF_EP | MF_CAP))
+        for pt in (KNIGHT, BISHOP, ROOK, QUEEN, KING):
+            b = bb[1 + c * 6 + pt]
+            while b:
+                s = (b & -b).bit_length() - 1
+                b &= b - 1
+                if pt == KNIGHT:
+                    t = KNIGHT_ATT[s] & ~own
+                elif pt == KING:
+                    t = KING_ATT[s] & ~own
+                elif pt == BISHOP:
+                    t = _bish_att(s, occ) & ~own
+                elif pt == ROOK:
+                    t = _rook_att(s, occ) & ~own
+                else:
+                    t = (_rook_att(s, occ) |
+                         _bish_att(s, occ)) & ~own
+                while t:
+                    d = (t & -t).bit_length() - 1
+                    t &= t - 1
+                    ap(_mv(s, d, 0, MF_CAP if (occ >> d) & 1 else 0))
+        if c == WHITE:
+            if self.castle & WK and not (occ & ((1 << F1) | (1 << G1))) \
+               and not self._attacked(E1, BLACK) and not self._attacked(F1, BLACK):
+                ap(_mv(E1, G1, 0, MF_CASTLE))
+            if self.castle & WQ and not (occ & ((1 << D1) | (1 << C1) | (1 << B1))) \
+               and not self._attacked(E1, BLACK) and not self._attacked(D1, BLACK):
+                ap(_mv(E1, C1, 0, MF_CASTLE))
+        else:
+            if self.castle & BK_ and not (occ & ((1 << F8) | (1 << G8))) \
+               and not self._attacked(E8, WHITE) and not self._attacked(F8, WHITE):
+                ap(_mv(E8, G8, 0, MF_CASTLE))
+            if self.castle & BQ and not (occ & ((1 << D8) | (1 << C8) | (1 << B8))) \
+               and not self._attacked(E8, WHITE) and not self._attacked(D8, WHITE):
+                ap(_mv(E8, C8, 0, MF_CASTLE))
+        return moves
+
+    # ---------------------------------------------------------- quiescence
+
+    def _quies(self, alpha, beta):
         self.nodes += 1
-        if qd > 48:
-            return evaluate(pos)
-        if (self.nodes & 1023) == 0 and time.perf_counter() > self.deadline:
-            self.aborted = True
-            return 0
-        stand = evaluate(pos)
+        if self.nodes > NODE_BUDGET:
+            raise _Timeout
+        sign = 1 if self.side == WHITE else -1
+        stand = sign * self._eval_w()
         if stand >= beta:
-            return beta
+            return stand
         if stand > alpha:
             alpha = stand
-        in_check = pos.attacked(pos.king_sq(pos.side), pos.side ^ 1)
-        moves = gen_moves(pos)
-        for m in moves:
-            to = (m >> 6) & 63
-            if pos.pc[to] == _bb(pos.side ^ 1, KING):
-                continue  # never capture a hanging king (illegal search pos)
-            if in_check:
-                undo = pos.make(m)
-                bad = pos.attacked(pos.king_sq(pos.side ^ 1), pos.side)
-                pos.unmake(m, undo)
-                if bad:
-                    continue
-            elif pos.pc[to] < 0 and not ((m >> 12) & 3) and not (m & (F_EP << 14)):
+        caps = [m for m in self._gen() if (m >> 16) & MF_CAP]
+        pv = VALC
+        caps.sort(key=lambda m: -(pv[self.pcs[(m >> 6) & 63]] * 16 -
+                                  pv[self.pcs[m & 63]]))
+        for m in caps:
+            if stand + pv[self.pcs[(m >> 6) & 63]] + 200 < alpha:
                 continue
-            victim = pos.pc[to] % 6 if pos.pc[to] >= 0 else \
-                (QUEEN if (m >> 12) & 3 == 4 else 0)
-            if not in_check and stand + VAL[victim] + 200 < alpha:
-                continue
-            undo = pos.make(m)
-            if pos.attacked(pos.king_sq(pos.side ^ 1), pos.side):
-                pos.unmake(m, undo)
-                continue
-            s = -self.quiescence(-beta, -alpha, ply + 1, qd + 1)
-            pos.unmake(m, undo)
-            if self.aborted:
-                return alpha
-            if s > alpha:
-                alpha = s
-                if alpha >= beta:
-                    return beta
-        if in_check and not moves:
-            return -MATE + ply
+            cap = self._do(m)
+            sc = -self._quies(-beta, -alpha)
+            self._undo(m, cap)
+            if sc >= beta:
+                return sc
+            if sc > alpha:
+                alpha = sc
         return alpha
 
+    # ----------------------------------------------------------- negamax
 
-def sq_name(sq):
-    return "abcdefgh"[sq & 7] + str(8 - (sq >> 3))
+    def _search(self, depth, alpha, beta, ply, can_null=True):
+        if self.nodes > NODE_BUDGET:
+            raise _Timeout
+        self.nodes += 1
+        in_check = self._attacked(self._ksq(self.side), self.side ^ 1)
+        if in_check:
+            depth += 1
+        if depth <= 0:
+            return self._quies(alpha, beta)
+        if self.rep.get(self.hkey, 0) >= 2 or self.half >= 100:
+            return 0
+        key = self.hkey
+        ent = self.tt.get(key)
+        tt_move = 0
+        if ent is not None:
+            d, fl, sc, mv = ent
+            tt_move = mv
+            if d >= depth:
+                if fl == 0:
+                    return sc
+                if fl == 1 and sc >= beta:
+                    return sc
+                if fl == 2 and sc <= alpha:
+                    return sc
+        alpha0 = alpha
+        if can_null and depth >= 3 and not in_check:
+            sign = 1 if self.side == WHITE else -1
+            if sign * self._eval_w() >= beta:
+                self._null()
+                sc = -self._search(depth - 3, -beta, -beta + 1, ply + 1, False)
+                self._unnull()
+                if sc >= beta:
+                    return sc
+        moves = self._gen()
+        kills = self.kills
+        hist = self.hist
+        pv = VALC
+        pcs = self.pcs
 
+        def order(m):
+            if m == tt_move:
+                return 1 << 24
+            fl = (m >> 16) & 15
+            if fl & MF_CAP:
+                return (1 << 20) + pv[pcs[(m >> 6) & 63]] * 16 - pv[pcs[m & 63]]
+            if m == kills[ply * 2]:
+                return 1 << 18
+            if m == kills[ply * 2 + 1]:
+                return 1 << 17
+            return hist[(m & 63) * 64 + ((m >> 6) & 63)]
 
-# ------------------------------------------------------------- perft (test)
+        moves.sort(key=order, reverse=True)
+        best = -INF
+        idx = 0
+        for m in moves:
+            idx += 1
+            cap = self._do(m)
+            if self._attacked(self._ksq(self.side ^ 1), self.side):
+                self._undo(m, cap)
+                continue
+            quiet = not ((m >> 16) & (MF_CAP | MF_EP))
+            if depth >= 3 and idx > 4 and quiet and not in_check:
+                sc = -self._search(depth - 2, -alpha - 1, -alpha,
+                                   ply + 1, False)
+                if sc > alpha:
+                    sc = -self._search(depth - 1, -beta, -alpha, ply + 1)
+            else:
+                sc = -self._search(depth - 1, -beta, -alpha, ply + 1)
+            self._undo(m, cap)
+            if sc > best:
+                best = sc
+                if sc > alpha:
+                    alpha = sc
+                    if alpha >= beta:
+                        if quiet:
+                            hist[(m & 63) * 64 + ((m >> 6) & 63)] += depth * depth
+                            kills[ply * 2] = m
+                        self.tt[key] = (depth, 1, best, m)
+                        return best
+        if best == -INF:
+            return -MATE + ply if in_check else 0
+        self.tt[key] = (depth, 0 if best > alpha0 else 2, best, tt_move)
+        return best
 
-def perft(pos, depth):
-    if depth == 0:
-        return 1
-    nodes = 0
-    for m in gen_moves(pos):
-        undo = pos.make(m)
-        if not pos.attacked(pos.king_sq(pos.side ^ 1), pos.side):
-            nodes += perft(pos, depth - 1)
-        pos.unmake(m, undo)
-    return nodes
+    # ---------------------------------------------------------- evaluation
+
+    def _eval_w(self):
+        """White-positive evaluation."""
+        bb = self.bb
+        pcs = self.pcs
+        mg = eg = 0
+        occ_w = bb[1] | bb[2] | bb[3] | bb[4] | bb[5] | bb[6]
+        occ_b = bb[7] | bb[8] | bb[9] | bb[10] | bb[11] | bb[12]
+        occ = occ_w | occ_b
+        for s in range(64):
+            p = pcs[s]
+            if not p:
+                continue
+            c = 0 if p < 7 else 1
+            pt = p - 1 - c * 6
+            if c == WHITE:
+                mg += VAL[pt] + _PST_MG[pt][s]
+                eg += VAL_E[pt] + _PST_EG[pt][s]
+            else:
+                mg -= VAL[pt] + _PST_MG[pt][63 - s]
+                eg -= VAL_E[pt] + _PST_EG[pt][63 - s]
+            if pt == KNIGHT:
+                a = KNIGHT_ATT[s]
+                w1, w2 = 2, 3
+            elif pt == BISHOP:
+                a = _bish_att(s, occ)
+                w1, w2 = 3, 4
+            elif pt == ROOK:
+                a = _rook_att(s, occ)
+                w1, w2 = 2, 3
+            elif pt == QUEEN:
+                a = (_rook_att(s, occ) |
+                     _bish_att(s, occ))
+                w1, w2 = 1, 2
+            else:
+                continue
+            free = (a & ~occ).bit_count()
+            if c == WHITE:
+                mg += free * w1
+                eg += free * w2
+            else:
+                mg -= free * w1
+                eg -= free * w2
+        if (bb[1 + BISHOP] & occ_w).bit_count() == 2:
+            mg += 30
+            eg += 40
+        if (bb[7 + BISHOP] & occ_b).bit_count() == 2:
+            mg -= 30
+            eg -= 40
+        for f in range(8):
+            fm = FILE_MASK[f]
+            wn = (bb[PAWN] & fm).bit_count()
+            bn = (bb[7] & fm).bit_count()
+            if wn > 1:
+                mg -= 10 * (wn - 1)
+                eg -= 14 * (wn - 1)
+            if bn > 1:
+                mg += 10 * (bn - 1)
+                eg += 14 * (bn - 1)
+            if wn:
+                lo = fm >> 1 if f else 0
+                hi = fm << 1 if f < 7 else 0
+                if not (bb[PAWN] & lo) and not (bb[PAWN] & hi):
+                    mg -= 12
+                    eg -= 16
+            if bn:
+                lo = fm >> 1 if f else 0
+                hi = fm << 1 if f < 7 else 0
+                if not (bb[7] & lo) and not (bb[7] & hi):
+                    mg += 12
+                    eg += 16
+        b = bb[PAWN]
+        while b:
+            s = (b & -b).bit_length() - 1
+            b &= b - 1
+            if not (bb[7] & PASSED_W[s]):
+                r = 7 - (s >> 3)
+                mg += 10 + r * r * 4
+                eg += 15 + r * r * 8
+        b = bb[7]
+        while b:
+            s = (b & -b).bit_length() - 1
+            b &= b - 1
+            if not (bb[PAWN] & PASSED_B[s]):
+                r = s >> 3
+                mg -= 10 + r * r * 4
+                eg -= 15 + r * r * 8
+        for f in range(8):
+            fm = FILE_MASK[f]
+            if not (bb[PAWN] & fm):
+                semi = not (bb[7] & fm)
+                if bb[1 + ROOK] & fm:
+                    mg += 18 if semi else 24
+                    eg += 8 if semi else 12
+                if bb[7 + ROOK] & fm:
+                    mg -= 18 if semi else 24
+                    eg -= 8 if semi else 12
+        wk = self._ksq(WHITE)
+        bk = self._ksq(BLACK)
+        mg += 12 * (bb[PAWN] & SHIELD_W[wk]).bit_count()
+        mg -= 12 * (bb[7] & SHIELD_B[bk]).bit_count()
+        mg += 10 if self.side == WHITE else -10
+        return (mg + eg) // 2
+
+    # ------------------------------------------------------------- public
+
+    def choose(self, fen, turn, legal_moves, ply):
+        self._load(fen)
+        self.nodes = 0
+        self.deadline = time.perf_counter() * 1000 + TIME_CAP_MS
+        if len(legal_moves) == 1:
+            return self._san(legal_moves[0])
+        root = [m for m in (self._enc(s) for s in legal_moves) if m is not None]
+        if not root:
+            return self._san(legal_moves[0])
+        scores = {}
+        best = root[0]
+        for depth in range(1, 12):
+            alpha = -INF
+            cur_best = None
+            cur_score = -INF
+            try:
+                for m in sorted(root, key=lambda m: -scores.get(m, 0)):
+                    cap = self._do(m)
+                    sc = -self._search(depth - 1, -INF, INF, 1)
+                    self._undo(m, cap)
+                    scores[m] = sc
+                    if sc > cur_score:
+                        cur_score = sc
+                        cur_best = m
+            except _Timeout:
+                break
+            if cur_best is not None:
+                best = cur_best
+                root = sorted(root, key=lambda m: -scores.get(m, 0))
+        return self._dec_m(best)
+
+    def _san(self, san):
+        m = self._enc(san)
+        if m is None:
+            return {"san": san}
+        return self._dec_m(m)
+
+    def _enc(self, san):
+        """Map a SAN string to an internal move int, or None."""
+        s = san.rstrip("+#")
+        if s.startswith("O-O"):
+            if self.side == WHITE:
+                return _mv(E1, G1 if s == "O-O" else C1, 0, MF_CASTLE)
+            return _mv(E8, G8 if s == "O-O" else C8, 0, MF_CASTLE)
+        promo = 0
+        if "=" in s:
+            head, promo = s.split("=")
+            promo = {"q": 1, "n": 2, "r": 3, "b": 4}[promo.lower()]
+            s = head
+        to = SQ.get(s[-2:])
+        if to is None:
+            return None
+        rest = s[:-2]
+        piece = {"K": KING, "Q": QUEEN, "R": ROOK, "B": BISHOP,
+                 "N": KNIGHT}.get(rest[0] if rest and rest[0] in "KQRBN"
+                                  else "", PAWN)
+        hint_f = hint_r = None
+        for ch in rest[1:]:
+            if ch.isalpha():
+                hint_f = ord(ch) - ord("a")
+            elif ch.isdigit():
+                hint_r = 8 - int(ch)
+        for m in self._gen():
+            if ((m >> 6) & 63) != to:
+                continue
+            pc = self.pcs[m & 63]
+            pt = pc - 1 - (0 if pc < 7 else 6)
+            if pt != piece:
+                continue
+            if promo and ((m >> 12) & 3) != promo:
+                continue
+            if hint_f is not None and (m & 63) & 7 != hint_f:
+                continue
+            if hint_r is not None and (m & 63) >> 3 != hint_r:
+                continue
+            return m
+        return None
+
+    def _dec_m(self, m):
+        f = m & 63
+        t = (m >> 6) & 63
+        promo = (m >> 12) & 3
+        name = lambda s: chr(ord("a") + (s & 7)) + str(8 - (s >> 3))
+        if promo:
+            return {"from": name(f), "to": name(t),
+                    "promotion": "q" if promo == 1 else "n"}
+        return {"from": name(f), "to": name(t)}

@@ -1,167 +1,401 @@
-// qwen4-ub-iq4_xs-xhigh-rust — std-only Rust chess engine.
-// Speaks the JSON-lines protocol from ENGINES.md on stdin/stdout.
-// Search: iterative deepening alpha-beta, quiescence, TT, MVV-LVA, killers, PST eval.
+// qwen4-ub-iq4_xs-xhigh-rust — GM-track chess engine, single file, no crates.
+//
+// Protocol (JSON lines, stdin/stdout):
+//   in : {"type":"choose","fen":"...","turn":"w|b","legal_moves":[...],"ply":N,"error":null}
+//   out: {"type":"move","from":"e2","to":"e4"[,"promotion":"q"]}
+//
+// Features: 0x88-free 64-sq bitboards, iterative deepening alpha-beta,
+// zobrist TT (depth preferred), null-move pruning, late-move reduction,
+// killer + history move ordering, MVV-LVA, check extension, quiescence with
+// delta pruning, repetition/50-move draw detection, tapered eval (PST, pawn
+// structure, passed pawns, bishop pair, rooks on open files, mobility,
+// king shield, king tropism in endgames).
+//
+// Usage: ./engine [--budget-ms N] | ./engine --perft N [fen]
 
-use std::io::{BufRead, Write};
+use std::io::{Read, Write};
 use std::time::{Duration, Instant};
 
-// ---------- pieces ----------
-// 1..6 white P N B R Q K, -1..-6 black. 0 empty.
-const MATE: i32 = 100_000;
-const INF: i32 = 1_000_000;
+const MATE: i32 = 30000;
+const INF: i32 = 32000;
+const MAXPLY: usize = 128;
 
-#[inline]
-fn file_of(sq: u8) -> u8 { sq & 7 }
-#[inline]
-fn rank_of(sq: u8) -> u8 { sq >> 3 } // 0 = rank 8
+// piece codes: type 1=P 2=N 3=B 4=R 5=Q 6=K ; side bit 3 (0 white, 1 black)
+#[inline(always)]
+fn pc(t: u8, side: u8) -> u8 { t | (side << 3) }
+#[inline(always)]
+fn ptype(p: u8) -> u8 { p & 7 }
+#[inline(always)]
+fn pside(p: u8) -> u8 { p >> 3 }
 
-#[derive(Clone, Copy)]
-struct Mv { from: u8, to: u8, promo: i8 }
-
-struct Undo {
-    captured: i8,
-    cap_sq: u8, // 255 = none
-    castle: u8,
-    ep: i8,
-    hash: u64,
+// square indexing: 0=a8 .. 7=h8, 56=a1 .. 63=h1 (FEN order)
+#[inline(always)]
+fn sq_name(s: u32) -> String {
+    let f = (b'a' + (s & 7) as u8) as char;
+    let r = (8 - (s >> 3)) as u8;
+    format!("{}{}", f, r)
+}
+#[inline(always)]
+fn name_sq(s: &str) -> u32 {
+    let f = s.as_bytes()[0] - b'a';
+    let r = 8 - (s.as_bytes()[1] - b'0');
+    (r as u32 * 8 + f as u32)
 }
 
-struct Pos {
-    board: [i8; 64],
-    white: bool,
-    castle: u8, // 1 K, 2 Q, 4 k, 8 q
-    ep: i8,     // en passant target square, -1 none
-    hash: u64,
+// ---------------------------------------------------------------- zobrist
+struct Rng(u64);
+impl Rng {
+    fn next(&mut self) -> u64 {
+        let mut x = self.0;
+        x ^= x << 13; x ^= x >> 7; x ^= x << 17;
+        self.0 = x; x.wrapping_mul(0x2545F4914F6CDD1D)
+    }
 }
 
-// ---------- Zobrist ----------
 struct Zobrist {
-    pieces: [[u64; 64]; 13], // index 0 unused; 1..6 white, 7..12 black
+    piece: [[u64; 64]; 15],
     side: u64,
     castle: [u64; 16],
     ep: [u64; 8],
 }
-
 impl Zobrist {
     fn new() -> Self {
-        let mut s: u64 = 0x9E3779B97F4A7C15;
-        let mut nx = || { s ^= s << 13; s ^= s >> 7; s ^= s << 17; s };
-        let mut pieces = [[0u64; 64]; 13];
-        for p in pieces.iter_mut() { for e in p.iter_mut() { *e = nx(); } }
-        let mut castle = [0u64; 16]; for e in castle.iter_mut() { *e = nx(); }
-        let mut ep = [0u64; 8]; for e in ep.iter_mut() { *e = nx(); }
-        Zobrist { pieces, side: nx(), castle, ep }
+        let mut r = Rng(0x9E3779B97F4A7C15);
+        let mut z = Zobrist {
+            piece: [[0; 64]; 15], side: 0, castle: [0; 16], ep: [0; 8],
+        };
+        for p in z.piece.iter_mut() { for e in p.iter_mut() { *e = r.next(); } }
+        z.side = r.next();
+        for c in z.castle.iter_mut() { *c = r.next(); }
+        for e in z.ep.iter_mut() { *e = r.next(); }
+        z
     }
 }
-static mut Z: Option<Zobrist> = None;
-#[inline]
-fn z() -> &'static Zobrist { unsafe { Z.as_ref().unwrap() } }
 
-// ---------- FEN ----------
-fn parse_fen(fen: &str) -> Pos {
-    let mut it = fen.split_whitespace();
-    let mut board = [0i8; 64];
-    let mut sq = 0u8;
-    for c in it.next().unwrap().chars() {
-        match c {
-            '/' => {}
-            '1'..='8' => sq += c as u8 - b'0',
-            _ => {
-                let mut v: i8 = match c {
-                    'P' => 1, 'N' => 2, 'B' => 3, 'R' => 4, 'Q' => 5, 'K' => 6,
-                    'p' => -1, 'n' => -2, 'b' => -3, 'r' => -4, 'q' => -5, 'k' => -6,
-                    _ => 0,
-                };
-                if v == 0 { v = 0; }
-                board[sq as usize] = v;
-                sq += 1;
+// ---------------------------------------------------------------- position
+struct Pos {
+    bb: [u64; 12],   // (type-1)*2 + side
+    occ: u64,
+    sq: [u8; 64],
+    side: u8,        // 0 white, 1 black
+    castle: u8,      // 1 WK, 2 WQ, 4 BK, 8 BQ
+    ep: i8,          // en passant target square, -1 none
+    half: u32,       // halfmove clock
+    key: u64,
+}
+
+impl Pos {
+    fn new() -> Self {
+        Pos { bb: [0; 12], occ: 0, sq: [0; 64], side: 0, castle: 15, ep: -1, half: 0, key: 0 }
+    }
+    fn from_fen(z: &Zobrist, fen: &str) -> Pos {
+        let mut p = Pos::new();
+        let mut it = fen.split_whitespace();
+        let board = it.next().unwrap_or("8/8/8/8/8/8/8/8");
+        let mut sq = 0u32;
+        for c in board.chars() {
+            match c {
+                '/' => {}
+                '0'..='9' => sq += c as u32 - '0' as u32,
+                _ => {
+                    let t = "pnbrqk".find(c.to_ascii_lowercase()).unwrap() as u8 + 1;
+                    let side = if c.is_uppercase() { 0 } else { 1 };
+                    p.set_piece(sq, pc(t, side));
+                    sq += 1;
+                }
             }
         }
+        p.side = match it.next() { Some(s) if s.starts_with('b') => 1, _ => 0 };
+        p.castle = match it.next() {
+            Some(c) => {
+                let mut m = 0;
+                if c.contains('K') { m |= 1; }
+                if c.contains('Q') { m |= 2; }
+                if c.contains('k') { m |= 4; }
+                if c.contains('q') { m |= 8; }
+                m
+            }
+            None => 0,
+        };
+        p.ep = match it.next() {
+            Some(s) if s != "-" => name_sq(s) as i8,
+            _ => -1,
+        };
+        p.half = it.next().and_then(|s| s.parse().ok()).unwrap_or(0);
+        p.rekey(z);
+        p
     }
-    let white = it.next().map_or(true, |t| t == "w" || t == "white");
-    let cs = it.next().unwrap_or("-");
-    let mut castle = 0;
-    if cs.contains('K') { castle |= 1; }
-    if cs.contains('Q') { castle |= 2; }
-    if cs.contains('k') { castle |= 4; }
-    if cs.contains('q') { castle |= 8; }
-    let ep = match it.next().unwrap_or("-") {
-        "-" => -1,
-        s => {
-            let b = s.as_bytes();
-            // row 0 = rank 8, so rank r maps to row 8 - r
-            ((7 - (b[1] - b'1')) as i8) * 8 + (b[0] - b'a') as i8
+    #[inline]
+    fn set_piece(&mut self, sq: u32, p: u8) {
+        self.sq[sq as usize] = p;
+        if p != 0 {
+            self.bb[((ptype(p) - 1) * 2 + pside(p)) as usize] |= 1u64 << sq;
+            self.occ |= 1u64 << sq;
         }
-    };
-    let mut pos = Pos { board, white, castle, ep, hash: 0 };
-    pos.hash = compute_hash(&pos);
-    pos
+    }
+    #[inline]
+    fn clear_piece(&mut self, sq: u32) -> u8 {
+        let p = self.sq[sq as usize];
+        self.sq[sq as usize] = 0;
+        if p != 0 {
+            self.bb[((ptype(p) - 1) * 2 + pside(p)) as usize] &= !(1u64 << sq);
+            self.occ &= !(1u64 << sq);
+        }
+        p
+    }
+    #[inline]
+    fn move_piece(&mut self, from: u32, to: u32) -> u8 {
+        let p = self.clear_piece(from);
+        self.set_piece(to, p);
+        p
+    }
+    fn rekey(&mut self, z: &Zobrist) {
+        let mut k = 0u64;
+        for t in 1..=6u8 {
+            for s in 0..2u8 {
+                let mut b = self.bb[((t - 1) * 2 + s) as usize];
+                while b != 0 {
+                    let sq = b.trailing_zeros() as usize;
+                    k ^= z.piece[pc(t, s) as usize][sq];
+                    b &= b - 1;
+                }
+            }
+        }
+        if self.side == 1 { k ^= z.side; }
+        k ^= z.castle[self.castle as usize];
+        if self.ep >= 0 { k ^= z.ep[self.ep as usize & 7]; }
+        self.key = k;
+    }
+    #[inline]
+    fn king_sq(&self, side: u8) -> u32 {
+        self.bb[(5 * 2 + side) as usize].trailing_zeros()
+    }
 }
 
-fn compute_hash(pos: &Pos) -> u64 {
-    let mut h = 0u64;
-    for sq in 0..64 {
-        let p = pos.board[sq];
-        if p != 0 { h ^= z().pieces[(p + 6) as usize][sq as usize]; }
-    }
-    if !pos.white { h ^= z().side; }
-    h ^= z().castle[pos.castle as usize];
-    if pos.ep >= 0 { h ^= z().ep[(pos.ep as usize) & 7]; }
-    h
+#[derive(Clone, Copy)]
+struct Undo {
+    sq: [u8; 64],
+    bb: [u64; 12],
+    occ: u64,
+    side: u8,
+    castle: u8,
+    ep: i8,
+    half: u32,
+    key: u64,
 }
 
-// ---------- attack detection ----------
-const KNIGHT_D: [(i8, i8); 8] = [(-2,-1),(-2,1),(-1,-2),(-1,2),(1,-2),(1,2),(2,-1),(2,1)];
-const KING_D: [(i8, i8); 8] = [(-1,-1),(-1,0),(-1,1),(0,-1),(0,1),(1,-1),(1,0),(1,1)];
-const BISHOP_D: [(i8, i8); 4] = [(-1,-1),(-1,1),(1,-1),(1,1)];
-const ROOK_D: [(i8, i8); 4] = [(-1,0),(1,0),(0,-1),(0,1)];
+#[inline(always)]
+fn castle_mask(sq: u32) -> u8 {
+    match sq {
+        63 => !1u8, 60 => !3u8,   // g1, e1
+        58 => !2u8,               // c1
+        7 => !4u8, 4 => !12u8,    // g8, e8
+        0 => !8u8,                // c8
+        _ => 0xFF,
+    }
+}
 
-fn attacked(board: &[i8; 64], sq: u8, by_white: bool) -> bool {
-    let f = file_of(sq) as i8;
-    let r = rank_of(sq) as i8;
-    // pawns
-    let pr = if by_white { r + 1 } else { r - 1 };
-    for df in [-1, 1] {
-        let pf = f + df;
-        if pf >= 0 && pf < 8 && pr >= 0 && pr < 8 {
-            let p = board[(pr as u8 * 8 + pf as u8) as usize];
-            if p == if by_white { 1 } else { -1 } { return true; }
+#[allow(dead_code)]
+fn u_cap_store(_u: &mut Undo, _c: u8) {}
+
+fn make(z: &Zobrist, p: &mut Pos, mv: u32) -> Undo {
+    let from = (mv & 63) as u32;
+    let to = ((mv >> 6) & 63) as u32;
+    let promo = (mv >> 12) & 7;
+    let flag = (mv >> 15) & 7; // 1 cap, 2 ep, 4 castle, 8 double
+    let mut u = Undo { sq: p.sq, bb: p.bb, occ: p.occ, side: p.side, castle: p.castle, ep: p.ep, half: p.half, key: p.key };
+    let side = p.side;
+    let mut k = p.key;
+    let mut cap_any = false;
+
+    // en passant capture removes pawn behind
+    let mut cap_sq = to;
+    if flag & 2 != 0 {
+        cap_sq = if side == 0 { to + 8 } else { to - 8 };
+        let c = p.clear_piece(cap_sq); u_cap_store(&mut u, c);
+        k ^= z.piece[c as usize][cap_sq as usize];
+        cap_any = true;
+    } else if flag & 1 != 0 {
+        let c = p.sq[to as usize]; u_cap_store(&mut u, c);
+        if c != 0 {
+            k ^= z.piece[c as usize][to as usize];
+            p.clear_piece(to);
+            cap_any = true;
         }
     }
-    // knights
-    for &(dr, df) in KNIGHT_D.iter() {
-        let nf = f + df; let nr = r + dr;
-        if nf >= 0 && nf < 8 && nr >= 0 && nr < 8 {
-            let p = board[(nr as u8 * 8 + nf as u8) as usize];
-            if p == if by_white { 2 } else { -2 } { return true; }
+
+    let mut mover = p.clear_piece(from);
+    if promo != 0 { mover = pc(promo as u8, side); }
+    p.set_piece(to, mover);
+    k ^= z.piece[pc(ptype(mover), side) as usize][from as usize];
+    k ^= z.piece[pc(ptype(mover), side) as usize][to as usize];
+
+    // castling rook
+    if flag & 4 != 0 {
+        if side == 0 {
+            if to == 62 { let r = p.clear_piece(63); p.set_piece(61, r); k ^= z.piece[r as usize][63] ^ z.piece[r as usize][61]; }
+            else { let r = p.clear_piece(56); p.set_piece(59, r); k ^= z.piece[r as usize][56] ^ z.piece[r as usize][59]; }
+        } else {
+            if to == 6 { let r = p.clear_piece(7); p.set_piece(5, r); k ^= z.piece[r as usize][7] ^ z.piece[r as usize][5]; }
+            else { let r = p.clear_piece(0); p.set_piece(3, r); k ^= z.piece[r as usize][0] ^ z.piece[r as usize][3]; }
         }
     }
-    // king
-    for &(dr, df) in KING_D.iter() {
-        let nf = f + df; let nr = r + dr;
-        if nf >= 0 && nf < 8 && nr >= 0 && nr < 8 {
-            let p = board[(nr as u8 * 8 + nf as u8) as usize];
-            if p == if by_white { 6 } else { -6 } { return true; }
-        }
+
+    // castling rights
+    let m = castle_mask(from) & castle_mask(to);
+    if m != 0xFF { k ^= z.castle[p.castle as usize]; p.castle &= m; k ^= z.castle[p.castle as usize]; }
+
+    // ep square
+    if flag & 8 != 0 {
+        let e = if side == 0 { from + 8 } else { from - 8 };
+        if p.ep >= 0 { k ^= z.ep[p.ep as usize & 7]; }
+        p.ep = e as i8;
+        k ^= z.ep[p.ep as usize & 7];
+    } else if p.ep >= 0 {
+        k ^= z.ep[p.ep as usize & 7];
+        p.ep = -1;
     }
+
+    // halfmove
+    if ptype(mover) == 1 || cap_any { p.half = 0 } else { p.half += 1; }
+
+    // side
+    k ^= z.side;
+    p.side ^= 1;
+    u.key = k;
+    p.key = k;
+    u
+}
+
+fn unmake(z: &Zobrist, p: &mut Pos, mv: u32, u: Undo) {
+    let _ = (z, mv);
+    p.sq = u.sq;
+    p.bb = u.bb;
+    p.occ = u.occ;
+    p.side = u.side;
+    p.castle = u.castle;
+    p.ep = u.ep;
+    p.half = u.half;
+    p.key = u.key;
+}
+
+// ---------------------------------------------------------------- attacks
+const KNIGHT_ATK: [u64; 64] = build_knight();
+const KING_ATK: [u64; 64] = build_king();
+// rays: per square, per direction (0=N,1=NE,2=E,3=SE,4=S,5=SW,6=W,7=NW) list of squares to edge
+const RAYS: [[u8; 8]; 64] = build_rays();
+const DIRS: [(i32, i32); 8] = [(-1,0),(-1,1),(0,1),(1,1),(1,0),(1,-1),(0,-1),(-1,-1)];
+
+const fn build_knight() -> [u64; 64] {
+    let mut t = [0u64; 64];
+    let mut i = 0;
+    while i < 64 {
+        let f = (i & 7) as i32; let r = (i >> 3) as i32;
+        let mut b = 0u64;
+        let ds = [(-2,-1),(-2,1),(-1,-2),(-1,2),(1,-2),(1,2),(2,-1),(2,1)];
+        let mut j = 0;
+        while j < 8 {
+            let nf = f + ds[j].1; let nr = r + ds[j].0;
+            if nf >= 0 && nf < 8 && nr >= 0 && nr < 8 { b |= 1u64 << (nr * 8 + nf); }
+            j += 1;
+        }
+        t[i] = b; i += 1;
+    }
+    t
+}
+const fn build_king() -> [u64; 64] {
+    let mut t = [0u64; 64];
+    let mut i = 0;
+    while i < 64 {
+        let f = (i & 7) as i32; let r = (i >> 3) as i32;
+        let mut b = 0u64;
+        let mut dr = -1i32;
+        while dr <= 1 {
+            let mut df = -1i32;
+            while df <= 1 {
+                if !(dr == 0 && df == 0) {
+                    let nf = f + df; let nr = r + dr;
+                    if nf >= 0 && nf < 8 && nr >= 0 && nr < 8 { b |= 1u64 << (nr * 8 + nf); }
+                }
+                df += 1;
+            }
+            dr += 1;
+        }
+        t[i] = b; i += 1;
+    }
+    t
+}
+const fn build_rays() -> [[u8; 8]; 64] {
+    let mut t = [[0u8; 8]; 64];
+    let mut i = 0;
+    while i < 64 {
+        let f = (i & 7) as i32; let r = (i >> 3) as i32;
+        let mut d = 0;
+        while d < 8 {
+            let mut n = 0;
+            let mut nf = f + DIRS[d].0; let mut nr = r + DIRS[d].1;
+            let mut nf = f + DIRS[d].1; let mut nr = r + DIRS[d].0;
+            while nf >= 0 && nf < 8 && nr >= 0 && nr < 8 {
+                n += 1;
+                nf += DIRS[d].1; nr += DIRS[d].0;
+            }
+            t[i][d] = n as u8;
+            d += 1;
+        }
+        i += 1;
+    }
+    t
+}
+// ray squares: RAYQ[sq][dir][k]
+const RAYQ: [[[u8; 8]; 8]; 64] = build_rayq();
+const fn build_rayq() -> [[[u8; 8]; 8]; 64] {
+    let mut t = [[[0u8; 8]; 8]; 64];
+    let mut i = 0;
+    while i < 64 {
+        let f = (i & 7) as i32; let r = (i >> 3) as i32;
+        let mut d = 0;
+        while d < 8 {
+            let mut nf = f + DIRS[d].1; let mut nr = r + DIRS[d].0;
+            let mut k = 0;
+            while nf >= 0 && nf < 8 && nr >= 0 && nr < 8 {
+                t[i][d][k] = (nr * 8 + nf) as u8;
+                k += 1; nf += DIRS[d].1; nr += DIRS[d].0;
+            }
+            d += 1;
+        }
+        i += 1;
+    }
+    t
+}
+
+fn attacked(p: &Pos, sq: u32, by: u8) -> bool {
+    let s = sq as usize;
+    if KNIGHT_ATK[s] & p.bb[(1 * 2 + by) as usize] != 0 { return true; }
+    if KING_ATK[s] & p.bb[(5 * 2 + by) as usize] != 0 { return true; }
+    // pawns: a white pawn at sq attacks sq+7, sq+9 (wrapping handled by file mask)
+    let f = sq & 7;
+    let mut pm = 0u64;
+    if by == 0 {
+        if f > 0 { pm |= 1u64 << (s as u32 + 7); }
+        if f < 7 { pm |= 1u64 << (s as u32 + 9); }
+    } else {
+        if f < 7 { pm |= 1u64 << (s as u32 - 7); }
+        if f > 0 { pm |= 1u64 << (s as u32 - 9); }
+    }
+    if pm & p.bb[(0 * 2 + by) as usize] != 0 { return true; }
     // sliders
-    for &(dr, df) in BISHOP_D.iter() {
-        let mut nf = f + df; let mut nr = r + dr;
+    let kf = (sq & 7) as i32; let kr = (sq >> 3) as i32;
+    for d in 0..8 {
+        let dr = DIRS[d].0; let df = DIRS[d].1;
+        let mut nf = kf + df; let mut nr = kr + dr;
+        let diag = d & 1 == 1;
         while nf >= 0 && nf < 8 && nr >= 0 && nr < 8 {
-            let p = board[(nr as u8 * 8 + nf as u8) as usize];
-            if p != 0 {
-                if p == if by_white { 3 } else { -3 } || p == if by_white { 5 } else { -5 } { return true; }
-                break;
-            }
-            nf += df; nr += dr;
-        }
-    }
-    for &(dr, df) in ROOK_D.iter() {
-        let mut nf = f + df; let mut nr = r + dr;
-        while nf >= 0 && nf < 8 && nr >= 0 && nr < 8 {
-            let p = board[(nr as u8 * 8 + nf as u8) as usize];
-            if p != 0 {
-                if p == if by_white { 4 } else { -4 } || p == if by_white { 5 } else { -5 } { return true; }
+            let t = p.sq[(nr * 8 + nf) as usize];
+            if t != 0 {
+                if pside(t) == by {
+                    let tt = ptype(t);
+                    if tt == 5 || (diag && tt == 3) || (!diag && tt == 4) { return true; }
+                }
                 break;
             }
             nf += df; nr += dr;
@@ -170,222 +404,144 @@ fn attacked(board: &[i8; 64], sq: u8, by_white: bool) -> bool {
     false
 }
 
-fn king_sq(board: &[i8; 64], white: bool) -> u8 {
-    for sq in 0..64 { if board[sq] == if white { 6 } else { -6 } { return sq as u8; } }
-    60
+// ---------------------------------------------------------------- moves
+// mv: from(6) | to(6)<<6 | promo(3)<<12 | flags<<15 ; flags: 1 cap, 2 ep, 4 castle, 8 dp
+#[inline(always)]
+fn mk(from: u32, to: u32, promo: u8, flag: u32) -> u32 {
+    from | (to << 6) | ((promo as u32) << 12) | (flag << 15)
 }
 
-// ---------- move generation (pseudo-legal; legality filtered in search) ----------
-fn gen_moves(pos: &Pos, out: &mut Vec<Mv>, captures_only: bool) {
-    out.clear();
-    let white = pos.white;
-    for sq in 0..64u8 {
-        let p = pos.board[sq as usize];
-        if p == 0 || (p > 0) != white { continue; }
-        let f = file_of(sq) as i8;
-        let r = rank_of(sq) as i8;
-        let ap = p.abs();
-        if ap == 1 {
-            // pawn
-            let dir: i8 = if white { -1 } else { 1 };
-            let start_row: u8 = if white { 6 } else { 1 };
-            let promo_row: u8 = if white { 0 } else { 7 };
-            let nf1 = f; let nr1 = r + dir;
-            if nr1 >= 0 && nr1 < 8 {
-                let t = (nr1 as u8 * 8 + nf1 as u8);
-                if !captures_only && pos.board[t as usize] == 0 {
-                    if rank_of(t) == promo_row {
-                        for &pr in &[5, 4, 3, 2] { out.push(Mv { from: sq, to: t, promo: pr }); }
-                    } else {
-                        out.push(Mv { from: sq, to: t, promo: 0 });
-                        if r as u8 == start_row {
-                            let t2 = ((r as i8 + 2 * dir) as u8 * 8 + f as u8);
-                            if pos.board[t2 as usize] == 0 {
-                                out.push(Mv { from: sq, to: t2, promo: 0 });
-                            }
-                        }
-                    }
+fn gen_moves(p: &Pos, caps_only: bool) -> Vec<u32> {
+    let mut v = Vec::with_capacity(64);
+    let us = p.side;
+    let them = us ^ 1;
+    let our = p.occ;
+    let their = p.occ; // same
+    let _ = their;
+    let pawns = p.bb[(0 * 2 + us) as usize];
+    let mut b = pawns;
+    while b != 0 {
+        let from = b.trailing_zeros();
+        b &= b - 1;
+        let f = (from & 7) as i32;
+        let dir: i32 = if us == 0 { -8 } else { 8 };
+        let one = (from as i32 + dir) as u32;
+        if one > 63 { continue; }
+        if !caps_only && p.sq[one as usize] == 0 {
+            if one < 8 || one >= 56 {
+                for &pr in &[4u8, 2, 3, 1] { v.push(mk(from, one, pr, 0)); }
+            } else {
+                v.push(mk(from, one, 0, 0));
+                let start = if us == 0 { 51 } else { 11 };
+                if from >> 3 == (if us == 0 { 6 } else { 1 }) {
+                    let two = one as i32 + dir;
+                    if p.sq[two as usize] == 0 { v.push(mk(from, two as u32, 0, 8)); }
                 }
-                for df in [-1, 1] {
-                    let cf = f + df;
-                    if cf < 0 || cf > 7 { continue; }
-                    let t = (nr1 as u8 * 8 + cf as u8);
-                    let tp = pos.board[t as usize];
-                    if tp != 0 && (tp > 0) != white {
-                        if rank_of(t) == promo_row {
-                            for &pr in &[5, 4, 3, 2] { out.push(Mv { from: sq, to: t, promo: pr }); }
-                        } else {
-                            out.push(Mv { from: sq, to: t, promo: 0 });
-                        }
-                    } else if tp == 0 && t as i8 == pos.ep {
-                        out.push(Mv { from: sq, to: t, promo: 0 });
-                    }
-                }
+                let _ = start;
             }
-        } else if ap == 2 || ap == 6 {
-            let ds: &[(i8, i8)] = if ap == 2 { &KNIGHT_D } else { &KING_D };
-            for &(dr, df) in ds.iter() {
-                let nf = f + df; let nr = r + dr;
-                if nf < 0 || nf > 7 || nr < 0 || nr > 7 { continue; }
-                let t = (nr as u8 * 8 + nf as u8);
-                let tp = pos.board[t as usize];
-                if tp == 0 {
-                    if !captures_only { out.push(Mv { from: sq, to: t, promo: 0 }); }
-                } else if (tp > 0) != white {
-                    out.push(Mv { from: sq, to: t, promo: 0 });
-                }
+        }
+        // captures
+        for df in [-1i32, 1] {
+            let nf = f + df;
+            if nf < 0 || nf > 7 { continue; }
+            let to = (from as i32 + dir + df) as u32;
+            let t = p.sq[to as usize];
+            if t != 0 && pside(t) == them {
+                if to < 8 || to >= 56 {
+                    for &pr in &[4u8, 2, 3, 1] { v.push(mk(from, to, pr, 1)); }
+                } else { v.push(mk(from, to, 0, 1)); }
+            } else if t == 0 && p.ep >= 0 && to as i8 == p.ep {
+                v.push(mk(from, to, 0, 2));
             }
-            if ap == 6 && !captures_only {
-                // castling
-                let (kr, ok_mask, opp) = if white { (7, 3u8, false) } else { (0, 12u8, true) };
-                let ks = kr * 8 + 4;
-                if pos.board[ks as usize] == if white { 6 } else { -6 }
-                    && !attacked(&pos.board, ks, !white)
-                    && pos.castle & ok_mask != 0
-                {
-                    let _ = opp;
-                    // kingside (rook must be present on h-file)
-                    if pos.board[(kr * 8 + 7) as usize] == if white { 4 } else { -4 }
-                        && pos.board[(kr * 8 + 5) as usize] == 0
-                        && pos.board[(kr * 8 + 6) as usize] == 0
-                        && !attacked(&pos.board, kr * 8 + 5, !white)
-                        && !attacked(&pos.board, kr * 8 + 6, !white)
-                    { out.push(Mv { from: ks, to: kr * 8 + 6, promo: 0 }); }
-                    // queenside (rook must be present on a-file)
-                    if pos.board[(kr * 8) as usize] == if white { 4 } else { -4 }
-                        && pos.board[(kr * 8 + 1) as usize] == 0
-                        && pos.board[(kr * 8 + 2) as usize] == 0
-                        && pos.board[(kr * 8 + 3) as usize] == 0
-                        && !attacked(&pos.board, kr * 8 + 3, !white)
-                        && !attacked(&pos.board, kr * 8 + 2, !white)
-                    { out.push(Mv { from: ks, to: kr * 8 + 2, promo: 0 }); }
-                }
-            }
-        } else {
-            let ds: &[(i8, i8)] = if ap == 3 { &BISHOP_D } else if ap == 4 { &ROOK_D } else { &KING_D };
-            for &(dr, df) in ds.iter() {
-                let mut nf = f + df; let mut nr = r + dr;
+        }
+    }
+    // knights
+    let mut own = 0u64;
+    for i in 0..6 { own |= p.bb[(i * 2 + us) as usize]; }
+    let mut b = p.bb[(1 * 2 + us) as usize];
+    while b != 0 {
+        let from = b.trailing_zeros(); b &= b - 1;
+        let mut a = KNIGHT_ATK[from as usize] & !own;
+        while a != 0 {
+            let to = a.trailing_zeros(); a &= a - 1;
+            let t = p.sq[to as usize];
+            let flag = if t != 0 && pside(t) == them { 1 } else { 0 };
+            if !caps_only || flag == 1 { v.push(mk(from, to, 0, flag)); }
+        }
+    }
+    // bishops, rooks, queens, king
+    for t in 3u8..=5 {
+        let dirs: &[usize] = match t { 3 => &[1, 3, 5, 7], 4 => &[0, 2, 4, 6], _ => &[0, 1, 2, 3, 4, 5, 6, 7] };
+        let mut b = p.bb[((t - 1) * 2 + us) as usize];
+        while b != 0 {
+            let from = b.trailing_zeros(); b &= b - 1;
+            let kf = (from & 7) as i32; let kr = (from >> 3) as i32;
+            for &d in dirs.iter() {
+                let mut nf = kf + DIRS[d].1; let mut nr = kr + DIRS[d].0;
                 while nf >= 0 && nf < 8 && nr >= 0 && nr < 8 {
-                    let t = (nr as u8 * 8 + nf as u8);
-                    let tp = pos.board[t as usize];
-                    if tp == 0 {
-                        if !captures_only { out.push(Mv { from: sq, to: t, promo: 0 }); }
-                    } else {
-                        if (tp > 0) != white { out.push(Mv { from: sq, to: t, promo: 0 }); }
-                        break;
+                    let to = (nr * 8 + nf) as u32;
+                    let tt = p.sq[to as usize];
+                    if tt == 0 {
+                        if !caps_only { v.push(mk(from, to, 0, 0)); }
+                    } else if pside(tt) == them {
+                        v.push(mk(from, to, 0, 1));
                     }
-                    nf += df; nr += dr;
+                    if tt != 0 { break; }
+                    nf += DIRS[d].1; nr += DIRS[d].0;
                 }
             }
         }
     }
-}
-
-// ---------- make / unmake ----------
-fn make(pos: &mut Pos, m: Mv) -> Undo {
-    let p = pos.board[m.from as usize];
-    let mut cap_sq = 255u8;
-    let mut captured = pos.board[m.to as usize];
-    if captured == 0 && m.to as i8 == pos.ep {
-        // en passant capture
-        let cap_row = if pos.white { m.to as i8 + 8 } else { m.to as i8 - 8 };
-        cap_sq = cap_row as u8;
-        captured = pos.board[cap_sq as usize];
-    }
-    let old_castle = pos.castle;
-    let old_ep = pos.ep;
-    let old_hash = pos.hash;
-
-    // hash updates
-    let mut h = pos.hash;
-    h ^= z().pieces[(p + 6) as usize][m.from as usize];
-    h ^= z().pieces[(if captured != 0 { captured } else { 0 } + 6) as usize][if cap_sq != 255 { cap_sq } else { m.to } as usize];
-    h ^= z().castle[old_castle as usize];
-    if old_ep >= 0 { h ^= z().ep[(old_ep as usize) & 7]; }
-
-    pos.board[m.from as usize] = 0;
-    if cap_sq != 255 { pos.board[cap_sq as usize] = 0; }
-    let mut np = p;
-    if m.promo != 0 {
-        np = if p > 0 { m.promo } else { -m.promo };
-    }
-    pos.board[m.to as usize] = np;
-    h ^= z().pieces[(np + 6) as usize][m.to as usize];
-
-    // castling: shift the rook to the square the king crossed
-    if p.abs() == 6 && (m.to as i8 - m.from as i8).abs() == 2 {
-        let (rfrom, rto) = if m.to as i8 > m.from as i8 {
-            (m.from + 3, m.from + 1)
-        } else {
-            (m.from - 4, m.from - 1)
-        };
-        let rp = pos.board[rfrom as usize];
-        pos.board[rfrom as usize] = 0;
-        pos.board[rto as usize] = rp;
-        h ^= z().pieces[(rp + 6) as usize][rfrom as usize];
-        h ^= z().pieces[(rp + 6) as usize][rto as usize];
-    }
-
-    // castling rights
-    let mut c = pos.castle;
-    match p {
-        6 => c &= !3,
-        -6 => c &= !12,
-        4 => { if m.from == 63 { c &= !1; } if m.from == 56 { c &= !2; } },
-        -4 => { if m.from == 7 { c &= !4; } if m.from == 0 { c &= !8; } },
-        _ => {}
-    }
-    match captured.abs() {
-        4 => {
-            if m.to == 63 { c &= !1; }
-            if m.to == 56 { c &= !2; }
-            if m.to == 7 { c &= !4; }
-            if m.to == 0 { c &= !8; }
+    // king
+    {
+        let from = p.king_sq(us);
+        let mut a = if from > 63 { 0 } else { KING_ATK[from as usize] & !own };
+        while a != 0 {
+            let to = a.trailing_zeros(); a &= a - 1;
+            let t = p.sq[to as usize];
+            let flag = if t != 0 && pside(t) == them { 1 } else { 0 };
+            if !caps_only || flag == 1 { v.push(mk(from, to, 0, flag)); }
         }
-        _ => {}
+        if !caps_only {
+            let them2 = them;
+            if us == 0 {
+                if p.castle & 1 != 0 && p.sq[61] == 0 && p.sq[62] == 0
+                    && !attacked(p, 60, them2) && !attacked(p, 61, them2) && !attacked(p, 62, them2) {
+                    v.push(mk(60, 62, 0, 4));
+                }
+                if p.castle & 2 != 0 && p.sq[59] == 0 && p.sq[58] == 0 && p.sq[57] == 0
+                    && !attacked(p, 60, them2) && !attacked(p, 59, them2) && !attacked(p, 58, them2) {
+                    v.push(mk(60, 58, 0, 4));
+                }
+            } else {
+                if p.castle & 4 != 0 && p.sq[5] == 0 && p.sq[6] == 0
+                    && !attacked(p, 4, them2) && !attacked(p, 5, them2) && !attacked(p, 6, them2) {
+                    v.push(mk(4, 6, 0, 4));
+                }
+                if p.castle & 8 != 0 && p.sq[3] == 0 && p.sq[2] == 0 && p.sq[1] == 0
+                    && !attacked(p, 4, them2) && !attacked(p, 3, them2) && !attacked(p, 2, them2) {
+                    v.push(mk(4, 2, 0, 4));
+                }
+            }
+        }
     }
-    pos.castle = c;
-    h ^= z().castle[c as usize];
-
-    // ep square
-    let mut ep = -1i8;
-    if p.abs() == 1 && (m.to as i8 - m.from as i8).abs() == 16 {
-        ep = ((m.from as i8 + m.to as i8) / 2) as i8;
-    }
-    pos.ep = ep;
-    if ep >= 0 { h ^= z().ep[(ep as usize) & 7]; }
-
-    pos.white = !pos.white;
-    h ^= z().side;
-    pos.hash = h;
-    Undo { captured, cap_sq, castle: old_castle, ep: old_ep, hash: old_hash }
+    v
 }
 
-fn unmake(pos: &mut Pos, m: Mv, u: Undo) {
-    let p = pos.board[m.to as usize];
-    pos.board[m.from as usize] = if m.promo != 0 { if p > 0 { 1 } else { -1 } } else { p };
-    pos.board[m.to as usize] = 0;
-    if u.cap_sq != 255 { pos.board[u.cap_sq as usize] = u.captured; }
-    else if u.captured != 0 { pos.board[m.to as usize] = u.captured; }
-    if p.abs() == 6 && (m.to as i8 - m.from as i8).abs() == 2 {
-        // undo the castling rook shift
-        let (rfrom, rto) = if m.to as i8 > m.from as i8 {
-            (m.from + 3, m.from + 1)
-        } else {
-            (m.from - 4, m.from - 1)
-        };
-        pos.board[rfrom as usize] = pos.board[rto as usize];
-        pos.board[rto as usize] = 0;
+fn legal_moves(z: &Zobrist, p: &mut Pos) -> Vec<u32> {
+    let mut out = Vec::new();
+    for &mv in &gen_moves(p, false) {
+        let u = make(z, p, mv);
+        let ks = p.king_sq(p.side ^ 1); // side flipped in make; king of mover
+        if !attacked(p, ks, p.side) { out.push(mv); }
+        unmake(z, p, mv, u);
     }
-    pos.white = !pos.white;
-    pos.castle = u.castle;
-    pos.ep = u.ep;
-    pos.hash = u.hash;
+    out
 }
 
-// ---------- evaluation ----------
-#[rustfmt::skip]
-const PST_PAWN: [i32; 64] = [
+// ---------------------------------------------------------------- eval
+// PSTs indexed 0=a8..63=h1 (white view; black mirrors by sq^56)
+const PST_P_MG: [i32; 64] = [
      0,  0,  0,  0,  0,  0,  0,  0,
     50, 50, 50, 50, 50, 50, 50, 50,
     10, 10, 20, 30, 30, 20, 10, 10,
@@ -394,28 +550,44 @@ const PST_PAWN: [i32; 64] = [
      5, -5,-10,  0,  0,-10, -5,  5,
      5, 10, 10,-20,-20, 10, 10,  5,
      0,  0,  0,  0,  0,  0,  0,  0];
-#[rustfmt::skip]
-const PST_KNIGHT: [i32; 64] = [
-    -50,-40,-30,-30,-30,-30,-40,-50,
-    -40,-20,  0,  0,  0,  0,-20,-40,
-    -30,  0, 10, 15, 15, 10,  0,-30,
-    -30,  5, 15, 20, 20, 15,  5,-30,
-    -30,  0, 15, 20, 20, 15,  0,-30,
-    -30,  5, 10, 15, 15, 10,  5,-30,
-    -40,-20,  0,  5,  5,  0,-20,-40,
-    -50,-40,-30,-30,-30,-30,-40,-50];
-#[rustfmt::skip]
-const PST_BISHOP: [i32; 64] = [
-    -20,-10,-10,-10,-10,-10,-10,-20,
-    -10,  0,  0,  0,  0,  0,  0,-10,
-    -10,  0,  5, 10, 10,  5,  0,-10,
-    -10,  5,  5, 10, 10,  5,  5,-10,
-    -10,  0, 10, 10, 10, 10,  0,-10,
-    -10, 10, 10, 10, 10, 10, 10,-10,
-    -10,  5,  0,  0,  0,  0,  5,-10,
-    -20,-10,-10,-10,-10,-10,-10,-20];
-#[rustfmt::skip]
-const PST_ROOK: [i32; 64] = [
+const PST_P_EG: [i32; 64] = [
+     0,  0,  0,  0,  0,  0,  0,  0,
+    70, 70, 70, 70, 70, 70, 70, 70,
+    30, 30, 30, 30, 30, 30, 30, 30,
+    15, 15, 15, 15, 15, 15, 15, 15,
+     7,  7,  7,  7,  7,  7,  7,  7,
+     0,  0,  0,  0,  0,  0,  0,  0,
+     0,  0,  0,  0,  0,  0,  0,  0,
+     0,  0,  0,  0,  0,  0,  0,  0];
+const PST_N_MG: [i32; 64] = [
+   -50,-40,-30,-30,-30,-30,-40,-50,
+   -40,-20,  0,  0,  0,  0,-20,-40,
+   -30,  0, 10, 15, 15, 10,  0,-30,
+   -30,  5, 15, 20, 20, 15,  5,-30,
+   -30,  0, 15, 20, 20, 15,  0,-30,
+   -30,  5, 10, 15, 15, 10,  5,-30,
+   -40,-20,  0,  5,  5,  0,-20,-40,
+   -50,-40,-30,-30,-30,-30,-40,-50];
+const PST_N_EG: [i32; 64] = PST_N_MG;
+const PST_B_MG: [i32; 64] = [
+   -20,-10,-10,-10,-10,-10,-10,-20,
+   -10,  0,  0,  0,  0,  0,  0,-10,
+   -10,  0,  5, 10, 10,  5,  0,-10,
+   -10,  5,  5, 10, 10,  5,  5,-10,
+   -10,  0, 10, 10, 10, 10,  0,-10,
+   -10, 10, 10, 10, 10, 10, 10,-10,
+   -10,  5,  0,  0,  0,  0,  5,-10,
+   -20,-10,-10,-10,-10,-10,-10,-20];
+const PST_B_EG: [i32; 64] = [
+   -20,-10,-10,-10,-10,-10,-10,-20,
+   -10,  0,  0,  0,  0,  0,  0,-10,
+   -10,  0,  5,  5,  5,  5,  0,-10,
+   -10,  5,  5,  5,  5,  5,  5,-10,
+   -10,  0,  5,  5,  5,  5,  0,-10,
+   -10, 10,  5,  5,  5,  5, 10,-10,
+   -10,  5,  0,  0,  0,  0,  5,-10,
+   -20,-10,-10,-10,-10,-10,-10,-20];
+const PST_R_MG: [i32; 64] = [
      0,  0,  0,  0,  0,  0,  0,  0,
      5, 10, 10, 10, 10, 10, 10,  5,
     -5,  0,  0,  0,  0,  0,  0, -5,
@@ -424,457 +596,615 @@ const PST_ROOK: [i32; 64] = [
     -5,  0,  0,  0,  0,  0,  0, -5,
     -5,  0,  0,  0,  0,  0,  0, -5,
      0,  0,  0,  5,  5,  0,  0,  0];
-#[rustfmt::skip]
-const PST_QUEEN: [i32; 64] = [
-    -20,-10,-10, -5, -5,-10,-10,-20,
-    -10,  0,  0,  0,  0,  0,  0,-10,
-    -10,  0,  5,  5,  5,  5,  0,-10,
-     -5,  0,  5,  5,  5,  5,  0, -5,
-      0,  0,  5,  5,  5,  5,  0, -5,
-    -10,  5,  5,  5,  5,  5,  0,-10,
-    -10,  0,  5,  0,  0,  0,  0,-10,
-    -20,-10,-10, -5, -5,-10,-10,-20];
-#[rustfmt::skip]
-const PST_KING: [i32; 64] = [
-    -30,-40,-40,-50,-50,-40,-40,-30,
-    -30,-40,-40,-50,-50,-40,-40,-30,
-    -30,-40,-40,-50,-50,-40,-40,-30,
-    -30,-40,-40,-50,-50,-40,-40,-30,
-    -20,-30,-30,-40,-40,-30,-30,-20,
-    -10,-20,-20,-20,-20,-20,-20,-10,
-     20, 20,  0,  0,  0,  0, 20, 20,
-     20, 30, 10,  0,  0, 10, 30, 20];
+const PST_R_EG: [i32; 64] = [
+    0,  0,  0,  0,  0,  0,  0,  0,
+    5,  5,  5,  5,  5,  5,  5,  5,
+    0,  0,  0,  0,  0,  0,  0,  0,
+    0,  0,  0,  0,  0,  0,  0,  0,
+    0,  0,  0,  0,  0,  0,  0,  0,
+    0,  0,  0,  0,  0,  0,  0,  0,
+    0,  0,  0,  0,  0,  0,  0,  0,
+    0,  0,  0,  5,  5,  0,  0,  0];
+const PST_Q_MG: [i32; 64] = [
+   -20,-10,-10, -5, -5,-10,-10,-20,
+   -10,  0,  0,  0,  0,  0,  0,-10,
+   -10,  0,  5,  5,  5,  5,  0,-10,
+    -5,  0,  5,  5,  5,  5,  0, -5,
+     0,  0,  5,  5,  5,  5,  0, -5,
+   -10,  5,  5,  5,  5,  5,  0,-10,
+   -10,  0,  5,  0,  0,  0,  0,-10,
+   -20,-10,-10, -5, -5,-10,-10,-20];
+const PST_Q_EG: [i32; 64] = PST_Q_MG;
+const PST_K_MG: [i32; 64] = [
+   -30,-40,-40,-50,-50,-40,-40,-30,
+   -30,-40,-40,-50,-50,-40,-40,-30,
+   -30,-40,-40,-50,-50,-40,-40,-30,
+   -30,-40,-40,-50,-50,-40,-40,-30,
+   -20,-30,-30,-40,-40,-30,-30,-20,
+   -10,-20,-20,-20,-20,-20,-20,-10,
+    20, 20,  0,  0,  0,  0, 20, 20,
+    20, 30, 10,  0,  0, 10, 30, 20];
+const PST_K_EG: [i32; 64] = [
+   -50,-40,-30,-20,-20,-30,-40,-50,
+   -30,-20,-10,  0,  0,-10,-20,-30,
+   -30,-10, 20, 30, 30, 20,-10,-30,
+   -30,-10, 30, 40, 40, 30,-10,-30,
+   -30,-10, 30, 40, 40, 30,-10,-30,
+   -30,-10, 20, 30, 30, 20,-10,-30,
+   -30,-30,  0,  0,  0,  0,-30,-30,
+   -50,-30,-30,-30,-30,-30,-30,-50];
 
-const VAL: [i32; 7] = [0, 100, 320, 330, 500, 900, 20000];
+const VAL: [i32; 7] = [0, 100, 320, 335, 505, 950, 0];
+const PHASE_W: [i32; 7] = [0, 0, 1, 1, 2, 4, 0];
 
-fn evaluate(pos: &Pos) -> i32 {
-    let mut score = 0i32;
-    let mut wb = 0; let mut bb = 0;
-    let mut wfiles = [0i32; 8];
-    let mut bfiles = [0i32; 8];
-    let mut wmin = [8i32; 8];
-    let mut bmin = [8i32; 8];
-    for sq in 0..64 {
-        let p = pos.board[sq];
-        if p == 0 { continue; }
-        let f = (sq % 8) as usize;
-        let r = (sq / 8) as i32;
-        let ap = p.unsigned_abs() as usize;
-        if ap == 1 {
-            if p > 0 { wfiles[f] += 1; if wmin[f] > r { wmin[f] = r; } }
-            else { bfiles[f] += 1; if bmin[f] > r { bmin[f] = r; } }
-        }
-    }
-    for sq in 0..64 {
-        let p = pos.board[sq];
-        if p == 0 { continue; }
-        let f = (sq % 8) as usize;
-        let r = (sq / 8) as i32;
-        let idx = if p > 0 { sq } else { sq ^ 56 };
-        let ap = p.unsigned_abs() as usize;
-        let ps = match ap {
-            1 => PST_PAWN[idx], 2 => PST_KNIGHT[idx], 3 => PST_BISHOP[idx],
-            4 => PST_ROOK[idx], 5 => PST_QUEEN[idx], _ => PST_KING[idx],
-        };
-        let mut s = VAL[ap] + ps;
-        if ap == 1 {
-            if p > 0 {
-                let mut passed = true;
-                for ff in f.saturating_sub(1)..(f + 2).min(8) {
-                    if bmin[ff] < r { passed = false; break; }
-                }
-                if passed { s += [0, 5, 10, 20, 40, 70, 120][(6 - r).max(0) as usize]; }
-            } else {
-                let mut passed = true;
-                for ff in f.saturating_sub(1)..(f + 2).min(8) {
-                    if wmin[ff] > r { passed = false; break; }
-                }
-                if passed { s += [0, 5, 10, 20, 40, 70, 120][r as usize]; }
-            }
-            if p > 0 && wfiles[f] >= 2 { s -= 10; }
-            if p < 0 && bfiles[f] >= 2 { s -= 10; }
-            let left = if f == 0 { 0 } else { wfiles[f - 1] };
-            let right = if f == 7 { 0 } else { wfiles[f + 1] };
-            if p > 0 && left == 0 && right == 0 { s -= 12; }
-            let bleft = if f == 0 { 0 } else { bfiles[f - 1] };
-            let bright = if f == 7 { 0 } else { bfiles[f + 1] };
-            if p < 0 && bleft == 0 && bright == 0 { s += 12; }
-        }
-        if ap == 4 {
-            let wp = wfiles[f];
-            let bp = bfiles[f];
-            if p > 0 {
-                if wp == 0 { s += if bp == 0 { 20 } else { 10 }; }
-            } else if bp == 0 { s += if wp == 0 { 20 } else { 10 }; }
-        }
-        if p > 0 { score += s; if ap == 3 { wb += 1; } }
-        else { score -= s; if ap == 3 { bb += 1; } }
-    }
-    let wk = king_sq(&pos.board, true) as usize;
-    let bk = king_sq(&pos.board, false) as usize;
-    for &(kf, side) in &[(wk, 1), (bk, -1)] {
-        let f = kf % 8; let r = kf / 8;
-        let mut shield = 0;
-        for ff in f.saturating_sub(1)..(f + 2).min(8) {
-            for rr in if side > 0 { r.saturating_sub(2)..r } else { r + 1..(r + 3).min(8) } {
-                let p = pos.board[rr * 8 + ff];
-                if p != 0 && p.unsigned_abs() == 1 && ((p > 0) == (side > 0)) { shield += 1; }
+fn eval(z: &Zobrist, p: &Pos) -> i32 {
+    let _ = z;
+    let mut mg = [0i32; 2];
+    let mut eg = [0i32; 2];
+    let mut phase = 0i32;
+    let mut nb = [0i32; 2];
+    let mut nr = [0i32; 2];
+    let mut nq = [0i32; 2];
+
+    for side in 0..2u8 {
+        // pieces
+        for t in 1..=6u8 {
+            let mut b = p.bb[((t - 1) * 2 + side) as usize];
+            while b != 0 {
+                let sq = b.trailing_zeros() as usize;
+                b &= b - 1;
+                let m = if side == 0 { sq } else { sq ^ 56 };
+                mg[side as usize] += VAL[t as usize] + PST_MG(t, m);
+                eg[side as usize] += VAL[t as usize] + PST_EG(t, m);
+                phase += PHASE_W[t as usize];
+                match t { 2 => nb[side as usize] += 1, 4 => nr[side as usize] += 1, 5 => nq[side as usize] += 1, _ => {} }
             }
         }
-        if side > 0 { score += 8 * shield.min(3); } else { score -= 8 * shield.min(3); }
+        // pawns
+        let mut pawnfile = [0i32; 8];
+        let mut b = p.bb[(side as usize)];
+        while b != 0 {
+            let sq = b.trailing_zeros();
+            b &= b - 1;
+            pawnfile[sq as usize & 7] += 1;
+        }
+        let _ = 0u64;
+        for f in 0..8usize {
+            let mut b = p.bb[(side as usize)] & (0x0101010101010101u64 << f);
+            while b != 0 {
+                let sq = b.trailing_zeros() as usize;
+                b &= b - 1;
+                if pawnfile[f] == 1 {
+                    // isolated
+                    mg[side as usize] -= 14; eg[side as usize] -= 18;
+                }
+                if pawnfile[f] > 1 {
+                    mg[side as usize] -= 10; eg[side as usize] -= 18;
+                }
+                // passed?
+                if !enemy_pawns_above(p, side, f, sq) {
+                    let rank = if side == 0 { 7 - (sq >> 3) } else { sq >> 3 };
+                    let bonus = [0i32, 5, 10, 20, 40, 70, 120, 0][rank as usize];
+                    eg[side as usize] += bonus;
+                    mg[side as usize] += bonus / 2;
+                }
+            }
+        }
     }
-    if wb >= 2 { score += 30; }
-    if bb >= 2 { score -= 30; }
-    if pos.white { score += 10; } else { score -= 10; }
-    score
+
+    // bishop pair
+    if p.bb[(2 * 2 + 0) as usize].count_ones() >= 2 { mg[0] += 30; eg[0] += 50; }
+    if p.bb[(2 * 2 + 1) as usize].count_ones() >= 2 { mg[1] += 30; eg[1] += 50; }
+
+    // rooks on open/semi-open files
+    for side in 0..2u8 {
+        let mut b = p.bb[(3 * 2 + side) as usize];
+        while b != 0 {
+            let sq = b.trailing_zeros() as usize;
+            b &= b - 1;
+            let f = sq & 7;
+            let filemask = 0x0101010101010101u64 << f;
+            let any_pawn = (p.bb[0] | p.bb[1]) & filemask;
+            if any_pawn == 0 { mg[side as usize] += 18; eg[side as usize] += 10; }
+            else {
+                let own = p.bb[(side as usize)];
+                if own & filemask == 0 { mg[side as usize] += 9; eg[side as usize] += 5; }
+            }
+        }
+    }
+
+    // mobility (knights + bishops + rooks + queens)
+    for side in 0..2u8 {
+        let our = p.occ;
+        let mut b = p.bb[(1 * 2 + side) as usize];
+        while b != 0 {
+            let sq = b.trailing_zeros() as usize; b &= b - 1;
+            let m = (KNIGHT_ATK[sq] & !our).count_ones() as i32;
+            mg[side as usize] += (m - 4) * 4;
+            eg[side as usize] += (m - 4) * 4;
+        }
+        for t in 3u8..=5 {
+            let w: i32 = match t { 3 => 4, 4 => 3, _ => 2 };
+            let dirs: &[usize] = match t { 3 => &[1, 3, 5, 7], 4 => &[0, 2, 4, 6], _ => &[0, 1, 2, 3, 4, 5, 6, 7] };
+            let mut b = p.bb[((t - 1) * 2 + side) as usize];
+            while b != 0 {
+                let sq = b.trailing_zeros() as usize; b &= b - 1;
+                let kf = (sq & 7) as i32; let kr = (sq >> 3) as i32;
+                let mut m = 0i32;
+                for &d in dirs.iter() {
+                    let mut nf = kf + DIRS[d].1; let mut nr = kr + DIRS[d].0;
+                    while nf >= 0 && nf < 8 && nr >= 0 && nr < 8 {
+                        let t2 = p.sq[(nr * 8 + nf) as usize];
+                        if t2 == 0 { m += 1; } else {
+                            if pside(t2) != side { m += 1; }
+                            break;
+                        }
+                        nf += DIRS[d].1; nr += DIRS[d].0;
+                    }
+                }
+                mg[side as usize] += (m - 7) * w;
+                eg[side as usize] += (m - 7) * w;
+            }
+        }
+    }
+
+    // king safety: pawn shield
+    for side in 0..2u8 {
+        let ks = p.king_sq(side) as usize;
+        let kf = ks & 7;
+        let kr = ks >> 3;
+        let pr = if side == 0 { kr as i32 + 1 } else { kr as i32 - 1 };
+        if pr >= 0 && pr < 8 {
+            let mut shield = 0;
+            for df in [-1i32, 0, 1] {
+                let f = kf as i32 + df;
+                if f < 0 || f > 7 { continue; }
+                if p.sq[(pr * 8 + f) as usize] == pc(1, side) { shield += 1; }
+            }
+            mg[side as usize] += shield * 10 - 10;
+            if shield == 0 { mg[side as usize] -= 15; }
+        }
+    }
+
+    // king tropism in endgame: toward nearest pawn
+    let eg_only = phase <= 6;
+    if eg_only {
+        for side in 0..2u8 {
+            let ks = p.king_sq(side) as usize;
+            let mut best = 999i32;
+            let mut b = p.bb[(side as usize)];
+            while b != 0 {
+                let sq = b.trailing_zeros() as usize; b &= b - 1;
+                let d = (ks as i32 - sq as i32).abs() + ((ks as i32 >> 3) - (sq as i32 >> 3)).abs();
+                if d < best { best = d; }
+            }
+            if best < 999 { eg[side as usize] += (14 - best) * 6; }
+        }
+    }
+
+    let ph = if phase > 24 { 24 } else { phase };
+    let t = ph as i32;
+    let score = (mg[0] * t + eg[0] * (24 - t)) - (mg[1] * t + eg[1] * (24 - t));
+    score / 24 + 10 // tempo
 }
 
-// ---------- search ----------
-struct Ctx {
-    start: Instant,
-    budget: Duration,
-    nodes: u64,
-    abort: bool,
-    killers: [[Mv; 2]; 128],
-    hist: [[i32; 64]; 64],
-    tt: Vec<TtEntry>,
-    tt_mask: usize,
+#[inline(always)]
+fn PST_MG(t: u8, m: usize) -> i32 {
+    match t { 1 => PST_P_MG[m], 2 => PST_N_MG[m], 3 => PST_B_MG[m], 4 => PST_R_MG[m], 5 => PST_Q_MG[m], _ => PST_K_MG[m] }
+}
+#[inline(always)]
+fn PST_EG(t: u8, m: usize) -> i32 {
+    match t { 1 => PST_P_EG[m], 2 => PST_N_EG[m], 3 => PST_B_EG[m], 4 => PST_R_EG[m], 5 => PST_Q_EG[m], _ => PST_K_EG[m] }
 }
 
+// enemy pawns on files f-1..f+1 strictly "ahead" of sq for side
+fn enemy_pawns_above(p: &Pos, side: u8, f: usize, sq: usize) -> bool {
+    let them = side ^ 1;
+    let lo = if f > 0 { f - 1 } else { 0 };
+    let hi = if f < 7 { f + 1 } else { 7 };
+    for ff in lo..=hi {
+        let mut b = p.bb[(0 * 2 + them) as usize] & (0x0101010101010101u64 << ff);
+        while b != 0 {
+            let s = b.trailing_zeros() as usize;
+            b &= b - 1;
+            let ahead = if side == 0 { s < sq } else { s > sq };
+            if ahead { return true; }
+        }
+    }
+    false
+}
+
+// ---------------------------------------------------------------- search state
 #[derive(Clone, Copy)]
-struct TtEntry { key: u64, depth: i32, score: i32, flag: u8, mv: Mv } // flag: 0 none,1 upper,2 lower,3 exact
+struct TTEnt { key: u64, score: i32, depth: i16, flag: u8, ply: i16, mv: u32 }
+const TT_BITS: u32 = 22;
+const TT_SIZE: usize = 1 << TT_BITS;
 
-const TT_BITS: usize = 22;
+struct S {
+    z: Zobrist,
+    tt: Vec<TTEnt>,
+    killers: [[u32; 2]; MAXPLY],
+    hist: [[i32; 64]; 64],
+    path: Vec<u64>,
+    nodes: u64,
+    deadline: Instant,
+    timeout: bool,
+}
 
-impl Ctx {
-    fn new(budget_ms: u64) -> Self {
-        Ctx {
-            start: Instant::now(),
-            budget: Duration::from_millis(budget_ms),
+impl S {
+    fn new() -> S {
+        S {
+            z: Zobrist::new(),
+            tt: vec![TTEnt { key: 0, score: 0, depth: -1, flag: 0, ply: 0, mv: 0 }; TT_SIZE],
+            killers: [[0; 2]; MAXPLY],
+            hist: [[0; 64]; 64],
+            path: Vec::with_capacity(MAXPLY + 8),
             nodes: 0,
-            abort: false,
-            killers: [[Mv { from: 0, to: 0, promo: 0 }; 2]; 128],
-            hist: [[0i32; 64]; 64],
-            tt: vec![TtEntry { key: 0, depth: 0, score: 0, flag: 0, mv: Mv { from: 0, to: 0, promo: 0 } }; 1 << TT_BITS],
-            tt_mask: (1 << TT_BITS) - 1,
+            deadline: Instant::now() + Duration::from_secs(10),
+            timeout: false,
         }
     }
-    #[inline]
+    #[inline(always)]
     fn tick(&mut self) -> bool {
         self.nodes += 1;
-        if self.nodes & 1023 == 0 && self.start.elapsed() > self.budget {
-            self.abort = true;
+        if self.nodes & 1023 == 0 && Instant::now() >= self.deadline { self.timeout = true; }
+        self.timeout
+    }
+}
+
+const FLAG_EXACT: u8 = 1;
+const FLAG_BETA: u8 = 2;
+const FLAG_ALPHA: u8 = 4;
+
+fn mvv_lva(p: &Pos, mv: u32) -> i32 {
+    let to = ((mv >> 6) & 63) as usize;
+    let t = p.sq[to];
+    let from = (mv & 63) as usize;
+    let m = p.sq[from];
+    if t != 0 { VAL[ptype(t) as usize] * 16 - VAL[ptype(m) as usize] } else { 0 }
+}
+
+fn score_move(s: &S, p: &Pos, mv: u32, ply: usize, ttmv: u32, hist: &[[i32; 64]; 64]) -> i32 {
+    if mv == ttmv { return 1_000_000; }
+    let flag = (mv >> 15) & 7;
+    if flag & 1 != 0 || flag & 2 != 0 { return 500_000 + mvv_lva(p, mv); }
+    if mv == s.killers[ply][0] { return 400_000; }
+    if mv == s.killers[ply][1] { return 390_000; }
+    hist[((mv & 63) as usize)][(((mv >> 6) & 63) as usize)]
+}
+
+fn qsearch(s: &mut S, p: &mut Pos, alpha: i32, beta: i32) -> i32 {
+    let mut alpha = alpha;
+    if s.tick() { return alpha; }
+    let mut best = eval(&s.z, p);
+    if best >= beta { return best; }
+    if best > alpha { alpha = best; }
+    let mut moves = gen_moves(p, true);
+    let ttmv = 0u32;
+    moves.sort_by(|a, b| score_move(s, p, *b, 0, ttmv, &s.hist).cmp(&score_move(s, p, *a, 0, ttmv, &s.hist)));
+    for &mv in &moves {
+        let flag = (mv >> 15) & 7;
+        // delta pruning
+        if flag & 1 == 0 && flag & 2 == 0 {
+            let to = ((mv >> 6) & 63) as usize;
+            let promo = (mv >> 12) & 7;
+            if promo == 0 {
+                let t = p.sq[to];
+                if best + VAL[ptype(t) as usize] + 150 < alpha { continue; }
+            }
         }
-        self.abort
+        let u = make(&s.z, p, mv);
+        let sc = -qsearch(s, p, -beta, -alpha);
+        unmake(&s.z, p, mv, u);
+        if s.timeout { return alpha; }
+        if sc >= beta { return sc; }
+        if sc > alpha { alpha = sc; }
     }
+    alpha
 }
 
-#[inline]
-fn score_move(m: Mv, pos: &Pos, ctx: &Ctx, ply: usize) -> i32 {
-    let mut s = 0;
-    let victim = pos.board[m.to as usize].abs() as i32;
-    let attacker = pos.board[m.from as usize].abs() as i32;
-    if victim != 0 { s += 10_000 + victim * 16 - attacker; }
-    if m.promo != 0 { s += 9_000 + m.promo as i32; }
-    if m.to as i8 == pos.ep { s += 10_500; }
-    if ctx.killers[ply.min(127)][0].from == m.from && ctx.killers[ply.min(127)][0].to == m.to { s += 8_000; }
-    else if ctx.killers[ply.min(127)][1].from == m.from && ctx.killers[ply.min(127)][1].to == m.to { s += 7_000; }
-    if pos.board[m.to as usize] == 0 && m.promo == 0 {
-        s += ctx.hist[m.from as usize][m.to as usize] / 16;
-    }
-    s
-}
-
-fn null_move(pos: &mut Pos) -> Undo {
-    let old_ep = pos.ep;
-    let old_hash = pos.hash;
-    let mut h = pos.hash;
-    if old_ep >= 0 { h ^= z().ep[(old_ep as usize) & 7]; }
-    pos.ep = -1;
-    pos.white = !pos.white;
-    h ^= z().side;
-    pos.hash = h;
-    Undo { captured: 0, cap_sq: 255, castle: pos.castle, ep: old_ep, hash: old_hash }
-}
-
-fn unmake_null(pos: &mut Pos, u: Undo) {
-    pos.white = !pos.white;
-    pos.ep = u.ep;
-    pos.hash = u.hash;
-}
-
-fn quiesce(pos: &mut Pos, alpha: i32, beta: i32, ctx: &mut Ctx) -> i32 {
-    if ctx.tick() { return alpha; }
-    let stand = evaluate(pos);
-    if stand >= beta { return beta; }
-    let mut a = alpha.max(stand);
-    let mut moves = Vec::new();
-    gen_moves(pos, &mut moves, true);
-    moves.sort_by(|a, b| score_move(*b, pos, ctx, 0).cmp(&score_move(*a, pos, ctx, 0)));
-    for m in moves {
-        if m.promo == 0 {
-            let v = pos.board[m.to as usize].abs() as i32;
-            if stand + v * 100 + 200 < a { continue; }
-        }
-        let u = make(pos, m);
-        let s = -quiesce(pos, -beta, -a, ctx);
-        unmake(pos, m, u);
-        if ctx.abort { return a; }
-        if s >= beta { return beta; }
-        if s > a { a = s; }
-    }
-    a
-}
-
-fn alphabeta(pos: &mut Pos, depth: i32, mut alpha: i32, beta: i32, ply: usize, ctx: &mut Ctx) -> i32 {
-    if ctx.tick() { return alpha; }
-    let ks0 = king_sq(&pos.board, pos.white);
-    let in_check = attacked(&pos.board, ks0, !pos.white);
+fn alpha_beta(s: &mut S, p: &mut Pos, depth: i32, alpha: i32, beta: i32, ply: usize, can_null: bool) -> i32 {
+    let mut alpha = alpha;
     let mut depth = depth;
-    if in_check && depth < 24 { depth += 1; }
-    if depth <= 0 { return quiesce(pos, alpha, beta, ctx); }
+    if s.tick() { return alpha; }
+    let in_check = attacked(p, p.king_sq(p.side), p.side ^ 1);
+    if in_check && ply < MAXPLY - 4 { depth += 1; }
+    if depth <= 0 { return qsearch(s, p, alpha, beta); }
 
-    let idx = (pos.hash as usize) & ctx.tt_mask;
-    let e = ctx.tt[idx];
-    let mut tt_mv = Mv { from: 0, to: 0, promo: 0 };
-    if e.key == pos.hash {
-        tt_mv = e.mv;
-        if e.depth >= depth {
-            if e.flag == 3 { return e.score; }
-            if e.flag == 2 && e.score >= beta { return e.score; }
-            if e.flag == 1 && e.score <= alpha { return e.score; }
+    // draw detection
+    if p.half >= 100 { return 0; }
+    let n = s.path.len();
+    let mut i = n;
+    while i >= 2 && n - i < 80 {
+        if s.path[i - 2] == p.key { return 0; }
+        i -= 2;
+    }
+
+    // TT probe
+    let idx = (p.key as usize) & (TT_SIZE - 1);
+    let ttmv = {
+        let e = &s.tt[idx];
+        if e.key == p.key && e.depth as i32 >= depth {
+            let mut sc = e.score;
+            if sc > MATE - 1000 { sc += e.ply as i32; }
+            else if sc < -MATE + 1000 { sc -= e.ply as i32; }
+            if e.flag == FLAG_EXACT { return sc; }
+            if e.flag == FLAG_BETA && sc >= beta { return sc; }
+            if e.flag == FLAG_ALPHA && sc <= alpha { return sc; }
         }
-    }
+        if e.key == p.key { e.mv } else { 0 }
+    };
 
-    if !in_check && depth >= 3 {
-        let r = 2 + depth / 6;
-        let u = null_move(pos);
-        let s = -alphabeta(pos, depth - 1 - r, -beta, -beta + 1, ply + 1, ctx);
-        unmake_null(pos, u);
-        if ctx.abort { return alpha; }
-        if s >= beta { return beta; }
-    }
-
-    let mut moves = Vec::new();
-    gen_moves(pos, &mut moves, false);
-    moves.sort_by(|a, b| {
-        let sa = if a.from == tt_mv.from && a.to == tt_mv.to { 100_000 } else { score_move(*a, pos, ctx, ply) };
-        let sb = if b.from == tt_mv.from && b.to == tt_mv.to { 100_000 } else { score_move(*b, pos, ctx, ply) };
-        sb.cmp(&sa)
-    });
-
+    s.path.push(p.key);
     let mut best = -INF;
-    let mut flag = 1u8;
-    let mut best_mv = Mv { from: 0, to: 0, promo: 0 };
-    let mut legal = 0;
-    let mut mi = 0;
-    for m in moves {
-        mi += 1;
-        let quiet = pos.board[m.to as usize] == 0 && m.promo == 0;
-        let mut d = depth - 1;
-        let mut reduced = false;
-        if depth >= 3 && mi > 3 && quiet && !in_check { d -= 1; reduced = true; }
-        let u = make(pos, m);
-        let ks = king_sq(&pos.board, !pos.white);
-        if attacked(&pos.board, ks, pos.white) {
-            unmake(pos, m, u);
-            continue;
+    let mut flag = FLAG_ALPHA;
+    let mut moves = gen_moves(p, false);
+    moves.sort_by(|a, b| score_move(s, p, *b, ply, ttmv, &s.hist).cmp(&score_move(s, p, *a, ply, ttmv, &s.hist)));
+
+    let mut best_mv = 0u32;
+    let mut searched = 0;
+    let mut non_pawn = 0;
+    for i in 2..12 { non_pawn += p.bb[i].count_ones(); }
+
+    for mi in 0..moves.len() {
+        let mv = moves[mi];
+        let u = make(&s.z, p, mv);
+        let ks = p.king_sq(p.side ^ 1);
+        if attacked(p, ks, p.side) { unmake(&s.z, p, mv, u); continue; }
+        searched += 1;
+        let flag_mv = (mv >> 15) & 7;
+        let quiet = flag_mv & 7 == 0;
+
+        // LMR
+        let mut d2 = depth - 1;
+        if depth >= 3 && quiet && searched > 3 && !in_check {
+            d2 = depth - 2;
         }
-        legal += 1;
-        let mut s = -alphabeta(pos, d, -beta, -alpha, ply + 1, ctx);
-        if ctx.abort { return alpha; }
-        if reduced && s > alpha && s < beta {
-            s = -alphabeta(pos, depth - 1, -beta, -alpha, ply + 1, ctx);
-            if ctx.abort { return alpha; }
+        let mut sc;
+        if d2 < 0 { d2 = 0; }
+        sc = -alpha_beta(s, p, d2, -beta, -alpha, ply + 1, true);
+        if !s.timeout && sc > alpha && d2 < depth - 1 && searched <= 12 {
+            sc = -alpha_beta(s, p, depth - 1, -beta, -alpha, ply + 1, true);
         }
-        unmake(pos, m, u);
-        if s > best { best = s; best_mv = m; }
-        if s > alpha { alpha = s; flag = 3; }
-        if alpha >= beta {
-            if quiet {
-                ctx.hist[m.from as usize][m.to as usize] += depth * depth;
+        unmake(&s.z, p, mv, u);
+        if s.timeout { s.path.pop(); return alpha; }
+        if sc > best { best = sc; best_mv = mv; }
+        if sc > alpha {
+            alpha = sc;
+            flag = FLAG_EXACT;
+            if sc >= beta {
+                flag = FLAG_BETA;
+                if quiet {
+                    s.killers[ply][1] = s.killers[ply][0];
+                    s.killers[ply][0] = mv;
+                    let (f, t) = ((mv & 63) as usize, ((mv >> 6) & 63) as usize);
+                    s.hist[f][t] += depth * depth;
+                }
+                break;
             }
-            if pos.board[m.to as usize] == 0 && m.promo == 0 {
-                ctx.killers[ply.min(127)][1] = ctx.killers[ply.min(127)][0];
-                ctx.killers[ply.min(127)][0] = m;
-            }
-            break;
         }
     }
-    if legal == 0 {
-        let ks = king_sq(&pos.board, pos.white);
-        return if attacked(&pos.board, ks, !pos.white) { -MATE + ply as i32 * 2 } else { 0 };
+
+    if searched == 0 {
+        // checkmate or stalemate
+        best = if in_check { -MATE + ply as i32 } else { 0 };
+        flag = FLAG_EXACT;
     }
-    ctx.tt[idx] = TtEntry { key: pos.hash, depth, score: best, flag, mv: best_mv };
+
+    // null move
+    if !s.timeout && can_null && best < alpha && !in_check && depth >= 3 && non_pawn > 0 {
+        let R = 2 + depth / 8;
+        // null make
+        let saved_ep = p.ep;
+        if p.ep >= 0 { p.key ^= s.z.ep[p.ep as usize & 7]; }
+        p.ep = -1;
+        p.key ^= s.z.side;
+        p.side ^= 1;
+        let sc = -alpha_beta(s, p, depth - R, -beta, -beta + 1, ply + 1, false);
+        p.side ^= 1;
+        p.key ^= s.z.side;
+        if saved_ep >= 0 { p.ep = saved_ep; p.key ^= s.z.ep[saved_ep as usize & 7]; }
+        if s.timeout { s.path.pop(); return alpha; }
+        if sc >= beta {
+            s.path.pop();
+            return sc;
+        }
+    }
+
+    // TT store
+    let mut sc = best;
+    if sc > MATE - 1000 { sc -= ply as i32; }
+    else if sc < -MATE + 1000 { sc += ply as i32; }
+    let e = &mut s.tt[idx];
+    if e.key != p.key || e.depth as i32 <= depth {
+        *e = TTEnt { key: p.key, score: sc, depth: depth as i16, flag, ply: ply as i16, mv: best_mv };
+    }
+    s.path.pop();
     best
 }
 
-fn search_root(pos: &mut Pos, ctx: &mut Ctx) -> Mv {
-    let mut moves = Vec::new();
-    gen_moves(pos, &mut moves, false);
-    // filter legal
-    moves.retain(|m| {
-        let u = make(pos, *m);
-        let ks = king_sq(&pos.board, !pos.white);
-        let ok = !attacked(&pos.board, ks, pos.white);
-        unmake(pos, *m, u);
-        ok
-    });
-    if moves.is_empty() { return Mv { from: 0, to: 0, promo: 0 }; }
-    moves.sort_by(|a, b| score_move(*b, pos, ctx, 0).cmp(&score_move(*a, pos, ctx, 0)));
+fn root_search(s: &mut S, p: &mut Pos, depth: i32, moves: &mut Vec<u32>, scores: &mut Vec<i32>) -> i32 {
+    let mut alpha = -INF;
+    let beta = INF;
+    let ttmv = {
+        let idx = (p.key as usize) & (TT_SIZE - 1);
+        let e = &s.tt[idx];
+        if e.key == p.key { e.mv } else { 0 }
+    };
+    // order by previous scores
+    let mut order: Vec<usize> = (0..moves.len()).collect();
+    order.sort_by(|a, b| scores[*b].cmp(&scores[*a]));
+    let mut best = -INF;
+    let mut best_i = 0;
+    s.path.push(p.key);
+    for &oi in &order {
+        let mv = moves[oi];
+        let u = make(&s.z, p, mv);
+        let sc = -alpha_beta(s, p, depth - 1, -beta, -alpha, 1, true);
+        unmake(&s.z, p, mv, u);
+        scores[oi] = sc;
+        if s.timeout { s.path.pop(); return best; }
+        if sc > best { best = sc; best_i = oi; }
+        if sc > alpha { alpha = sc; }
+    }
+    s.path.pop();
+    let _ = (ttmv, best_i);
+    best
+}
 
-    let mut best = moves[0];
+fn choose(s: &mut S, fen: &str, budget: Duration) -> (u32, u32, u8) {
+    let mut p = Pos::from_fen(&s.z, fen);
+    let mut moves = legal_moves(&s.z, &mut p);
+    if moves.is_empty() { return (0, 0, 0); }
+    if moves.len() == 1 {
+        let mv = moves[0];
+        return ((mv & 63), ((mv >> 6) & 63), ((mv >> 12) & 7) as u8);
+    }
+    s.deadline = Instant::now() + budget;
+    s.timeout = false;
+    let mut scores = vec![-INF; moves.len()];
+    let mut best_mv = moves[0];
     let mut best_score = -INF;
-    for depth in 1..64 {
-        let mut local_best = best;
-        let mut local_score = -INF;
-        let mut full = depth < 2;
-        let mut lo = if full { -INF } else { best_score - 50 };
-        let mut hi = if full { INF } else { best_score + 50 };
-        for attempt in 0..2 {
-            local_best = best;
-            local_score = -INF;
-            let mut a = lo;
-            for m in moves.iter().copied() {
-                let u = make(pos, m);
-                let s = -alphabeta(pos, depth - 1, -hi, -a, 1, ctx);
-                unmake(pos, m, u);
-                if ctx.abort { break; }
-                if s > local_score { local_score = s; local_best = m; }
-                if s > a { a = s; }
-            }
-            if ctx.abort { break; }
-            if attempt == 0 && !full && (local_score <= lo || local_score >= hi) {
-                lo = -INF; hi = INF;
-                continue;
-            }
-            break;
-        }
-        if !ctx.abort {
-            best = local_best;
-            best_score = local_score;
-            if std::env::var("CHESS_DEBUG").is_ok() {
-                eprintln!("depth {} best {}{} score {}", depth, sq_name(local_best.from), sq_name(local_best.to), local_score);
-            }
-            if best_score.abs() > MATE - 100 { break; }
-        }
-        moves.sort_by(|a, b| {
-            let sa = if a.from == local_best.from && a.to == local_best.to { 100_000 } else { score_move(*a, pos, ctx, 0) };
-            let sb = if b.from == local_best.from && b.to == local_best.to { 100_000 } else { score_move(*b, pos, ctx, 0) };
-            sb.cmp(&sa)
-        });
-        if ctx.abort { break; }
+    for depth in 1..=60 {
+        let sc = root_search(s, &mut p, depth, &mut moves, &mut scores);
+        if s.timeout && depth > 1 { break; }
+        // pick best by scores
+        let mut bi = 0;
+        for i in 0..scores.len() { if scores[i] > scores[bi] { bi = i; } }
+        best_mv = moves[bi];
+        best_score = scores[bi];
+        if sc.abs() >= MATE - 100 { break; }
     }
     let _ = best_score;
-    best
+    ((best_mv & 63), ((best_mv >> 6) & 63), ((best_mv >> 12) & 7) as u8)
 }
 
-// ---------- protocol ----------
-fn sq_name(sq: u8) -> String {
-    format!("{}{}", (b'a' + file_of(sq)) as char, (b'8' - rank_of(sq)) as char)
+// ---------------------------------------------------------------- perft
+fn perft(z: &Zobrist, p: &mut Pos, d: u32) -> u64 {
+    perft_rec(z, p, d, &mut Vec::new())
 }
-
-fn extract_str(s: &str, key: &str) -> Option<String> {
-    let k = format!("\"{}\"", key);
-    let i = s.find(&k)? + k.len();
-    let rest = s[i..].find(':')?;
-    let rest = s[i + rest + 1..].trim_start();
-    if !rest.starts_with('"') { return None; }
-    let mut out = String::new();
-    let mut chars = rest[1..].chars();
-    while let Some(c) = chars.next() {
-        if c == '"' { break; }
-        if c == '\\' {
-            if let Some(n) = chars.next() { out.push(n); }
-        } else { out.push(c); }
+fn perft_rec(z: &Zobrist, p: &mut Pos, d: u32, path: &mut Vec<u32>) -> u64 {
+    if d == 0 { return 1; }
+    let mut n = 0;
+    for &mv in &gen_moves(p, false) {
+        let u = make(z, p, mv);
+        path.push(mv);
+        let ks = p.king_sq(p.side ^ 1);
+        if !attacked(p, ks, p.side) { n += perft_rec(z, p, d - 1, path); }
+        path.pop();
+        unmake(z, p, mv, u);
     }
-    Some(out)
+    n
 }
 
-fn first_san(s: &str) -> Option<String> {
-    let i = s.find("\"legal_moves\"")?;
-    let rest = &s[i..];
-    let j = rest.find('[')? + 1;
-    let rest = &rest[j..];
-    let a = rest.find('"')? + 1;
-    let b = rest[a..].find('"')? + a;
-    Some(rest[a..b].to_string())
+// ---------------------------------------------------------------- main
+fn extract_fen(line: &str) -> Option<String> {
+    let i = line.find("\"fen\"")?;
+    let j = line[i..].find(':')? + i;
+    let k = line[j..].find('"')? + j + 1;
+    let e = line[k..].find('"')? + k;
+    Some(line[k..e].to_string())
 }
 
-fn all_sans(s: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let i = match s.find("\"legal_moves\"") { Some(i) => i, None => return out };
-    let rest = &s[i..];
-    let j = match rest.find('[') { Some(j) => j, None => return out };
-    let mut rest = &rest[j + 1..];
-    loop {
-        let a = match rest.find('"') { Some(a) => a, None => break };
-        rest = &rest[a + 1..];
-        let b = match rest.find('"') { Some(b) => b, None => break };
-        out.push(rest[..b].to_string());
-        rest = &rest[b + 1..];
-        if !rest.starts_with(',') && !rest.trim_start().starts_with(',') { break; }
-        rest = rest.trim_start().trim_start_matches(',');
-    }
-    out
-}
-
-// destination square of a SAN (last two chars before +/#/= suffix)
-fn san_dest(san: &str) -> String {
-    let mut s = san;
-    while let Some(i) = s.rfind(['+', '#', '=']) { s = &s[..i]; }
-    if s.len() >= 2 { s[s.len() - 2..].to_string() } else { String::new() }
+fn promo_char(p: u8) -> Option<char> {
+    match p { 1 => Some('n'), 2 => Some('b'), 3 => Some('r'), 4 => Some('q'), _ => None }
 }
 
 fn main() {
-    unsafe { Z = Some(Zobrist::new()); }
-    let budget_ms: u64 = std::env::var("CHESS_BUDGET_MS")
-        .ok().and_then(|v| v.parse().ok()).unwrap_or(800);
+    let args: Vec<String> = std::env::args().collect();
+    let mut budget_ms: u64 = 10000;
+    let mut perft_d: u32 = 0;
+    let mut show_moves = false;
+    let mut fen_arg: Option<String> = None;
+    let mut i = 1;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--budget-ms" => { i += 1; if i < args.len() { budget_ms = args[i].parse().unwrap_or(10000); } }
+            "--perft" => { i += 1; if i < args.len() { perft_d = args[i].parse().unwrap_or(1); } }
+            "--moves" => { show_moves = true; }
+            _ => { if !args[i].starts_with("--") { fen_arg = Some(args[i].clone()); } }
+        }
+        i += 1;
+    }
+
+    if args.iter().any(|a| a == "--kn") { dbg_kn(); return; }
+    if args.iter().any(|a| a == "--att") {
+        let z = Zobrist::new();
+        let mut p = Pos::from_fen(&z, &fen_arg.unwrap_or_else(|| "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1".to_string()));
+        for &mv in &gen_moves(&p, false) {
+            let u = make(&z, &mut p, mv);
+            let ks = p.king_sq(p.side ^ 1);
+            eprintln!("{}{} king={} attacked={}", sq_name(mv & 63), sq_name((mv >> 6) & 63), ks, attacked(&p, ks, p.side));
+            unmake(&z, &mut p, mv, u);
+        }
+        return;
+    }
+
+    if args.iter().any(|a| a == "--split") {
+        let z = Zobrist::new();
+        let mut p = Pos::from_fen(&z, &fen_arg.unwrap_or_else(|| "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1".to_string()));
+        for &mv in &legal_moves(&z, &mut p) {
+            let u = make(&z, &mut p, mv);
+            let n = perft(&z, &mut p, perft_d - 1);
+            unmake(&z, &mut p, mv, u);
+            println!("{}{} {}", sq_name(mv & 63), sq_name((mv >> 6) & 63), n);
+        }
+        return;
+    }
+
+    if perft_d > 0 {
+        let fen = fen_arg.unwrap_or_else(|| "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1".to_string());
+        let z = Zobrist::new();
+        let mut p = Pos::from_fen(&z, &fen);
+        let t = Instant::now();
+        let n = perft(&z, &mut p, perft_d);
+        println!("{} {}ms", n, t.elapsed().as_millis());
+        return;
+    }
+
+    if show_moves {
+        let z = Zobrist::new();
+        let mut p = Pos::from_fen(&z, &fen_arg.unwrap_or_else(|| "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1".to_string()));
+        dbg_board(&p);
+        for mv in gen_moves(&p, false) {
+            let from = mv & 63; let to = (mv >> 6) & 63; let fl = (mv >> 15) & 7;
+            println!("{}{} flag={} promo={}", sq_name(from), sq_name(to), fl, (mv >> 12) & 7);
+        }
+        return;
+    }
+
+    let mut s = S::new();
     let stdin = std::io::stdin();
-    let mut lock = stdin.lock();
-    let mut line = String::new();
+    let mut buf = String::new();
     loop {
-        line.clear();
-        let n = lock.read_line(&mut line).unwrap_or(0);
-        if n == 0 { break; }
-        if !line.contains("\"choose\"") { continue; }
-        if std::env::var("CHESS_DEBUG").is_ok() { eprintln!("RAW: {}", line); }
-        let fen = match extract_str(&line, "fen") { Some(f) => f, None => continue };
-        let mut pos = parse_fen(&fen);
-        let mut ctx = Ctx::new(budget_ms);
-        let mv = search_root(&mut pos, &mut ctx);
-        let mut resp = String::new();
-        if mv.from == 0 && mv.to == 0 {
-            // fallback: first legal SAN from request
-            match first_san(&line) {
-                Some(s) => resp = format!("{{\"type\":\"move\",\"san\":\"{}\"}}", s),
-                None => resp = "{\"type\":\"move\",\"san\":\"e4\"}".to_string(),
-            }
-        } else {
-            let dest = sq_name(mv.to);
-            match all_sans(&line).into_iter().find(|s| san_dest(s) == dest) {
-                Some(san) => resp = format!("{{\"type\":\"move\",\"san\":\"{}\"}}", san),
-                None => {
-                    resp = format!("{{\"type\":\"move\",\"from\":\"{}\",\"to\":\"{}\"", sq_name(mv.from), sq_name(mv.to));
-                    if mv.promo != 0 {
-                        let pc = match mv.promo { 5 => 'q', 4 => 'r', 3 => 'b', _ => 'n' };
-                        resp.push_str(&format!(",\"promotion\":\"{}\"", pc));
-                    }
-                    resp.push('}');
-                }
-            }
+        buf.clear();
+        let r = stdin.read_line(&mut buf);
+        match r { Ok(0) => break, Ok(_) => {}, Err(_) => break }
+        let line = buf.trim();
+        if line.is_empty() { continue; }
+        if let Some(fen) = extract_fen(line) {
+            let (f, t, pr) = choose(&mut s, &fen, Duration::from_millis(budget_ms));
+            let mut out = format!("{{\"type\":\"move\",\"from\":\"{}\",\"to\":\"{}\"", sq_name(f), sq_name(t));
+            if let Some(c) = promo_char(pr) { out.push_str(&format!(",\"promotion\":\"{}\"", c)); }
+            out.push('}');
+            println!("{}", out);
+            let _ = std::io::stdout().flush();
         }
-        let mut out = std::io::stdout();
-        let _ = out.write_all(resp.as_bytes());
-        let _ = out.write_all(b"\n");
-        let _ = out.flush();
-        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open("/tmp/qwen4x.log") {
-            let ply = line.find("\"ply\":").map(|i| {
-                let r = &line[i + 6..];
-                let n = r.trim_start().trim_start_matches(':');
-                n.chars().take_while(|c| c.is_ascii_digit()).collect::<String>()
-            }).unwrap_or_default();
-            let _ = writeln!(f, "ply {} | {} => {}", ply, fen, resp);
-        }
+    }
+}
+#[allow(dead_code)]
+fn dbg_board(p: &Pos) {
+    for r in 0..8 {
+        let mut line = String::new();
+        for f in 0..8 { line.push_str(&format!("{:>3}", match p.sq[r*8+f] { 0 => '.', 1 => 'P', 2 => 'N', 3 => 'B', 4 => 'R', 5 => 'Q', 6 => 'K', 9 => 'p', 10 => 'n', 11 => 'b', 12 => 'r', 13 => 'q', 14 => 'k', _ => '?' })); }
+        eprintln!("{}", line);
+    }
+    eprintln!("wp={:016x} bp={:016x} wk={:016x} bk={:016x}", p.bb[0], p.bb[1], p.bb[10], p.bb[11]);
+}
+
+#[allow(dead_code)]
+fn dbg_kn() {
+    for i in [55u32, 6, 28, 42] {
+        eprintln!("KN[{}] = {:016x}", i, KNIGHT_ATK[i as usize]);
     }
 }

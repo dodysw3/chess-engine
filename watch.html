@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Chess — Live Boards</title>
+<title>Chess — Live Battles</title>
 <style>
   :root {
     --bg: #14161a; --panel: #1e2128; --line: #2c313b;
@@ -25,6 +25,25 @@
            border-radius: 6px; padding: 4px 10px; cursor: pointer; }
   #grid { display: grid; gap: 14px; padding: 14px;
           grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr)); }
+  #toggleView { color: var(--accent); border-color: var(--accent); }
+  #grid.list { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .battle { display: grid; grid-template-columns: minmax(255px, 30%) minmax(0, 1fr) 85px;
+            align-items: center; gap: 18px; padding: 10px 14px; background: var(--panel);
+            border-bottom: 1px solid var(--line); font-size: 13px; }
+  .battle:first-child { border-radius: 8px 8px 0 0; }
+  .battle:last-child { border-radius: 0 0 8px 8px; }
+  .battle:only-child { border-radius: 8px; }
+  .battle .players { font-weight: 600; overflow-wrap: anywhere; }
+  .battle code, .battle small { display: block; font-size: 12px; color: var(--dim); }
+  .battle code { margin-top: 3px; overflow-wrap: anywhere; user-select: all; }
+  .battle .notation { line-height: 1.6; max-height: 4.8em; overflow-y: auto;
+                      font-variant-numeric: tabular-nums; scrollbar-width: thin; }
+  .battle .notation strong { color: #ffb454; }
+  .battle .score { text-align: right; font-size: 17px; color: var(--accent); }
+  @media (max-width: 700px) {
+    .battle { grid-template-columns: minmax(0, 1fr) auto; gap: 6px; }
+    .battle .notation { grid-column: 1 / -1; grid-row: 2; }
+  }
   .game { background: var(--panel); border: 1px solid var(--line);
           border-radius: 10px; padding: 10px; display: flex;
           flex-direction: column; gap: 8px; min-width: 0; }
@@ -68,7 +87,7 @@
            border-radius: 4px; padding: 4px 12px; cursor: pointer; font-weight: 600; }
   #hiddenBar { color: var(--dim); padding: 0 16px 16px; font-size: 13px;
            min-height: 34px; }  /* reserved height: no page jump when it toggles */
-  #history { padding: 0 16px 24px; }
+  #history { padding: 0 16px 24px; overflow-x: auto; }
   #history h2 { font-size: 14px; color: var(--dim); font-weight: 600;
          margin: 18px 0 8px; text-transform: uppercase; letter-spacing: .05em; }
   #history table { width: 100%; border-collapse: collapse; font-size: 13px; }
@@ -80,13 +99,6 @@
   #history .dim { color: var(--dim); }
   #history tbody tr { cursor: pointer; }
   #history tr.pinned td { background: rgba(110,193,255,.08); }
-  #elo { padding: 0 16px 8px; }
-  #elo h2 { font-size: 14px; color: var(--dim); font-weight: 600;
-        text-transform: uppercase; letter-spacing: .05em; margin: 12px 0 6px; }
-  #elo table { border-collapse: collapse; font-size: 13px; }
-  #elo th { text-align: left; color: var(--dim); font-weight: 500;
-        padding: 3px 14px 3px 0; border-bottom: 1px solid var(--line); }
-  #elo td { padding: 3px 14px 3px 0; border-bottom: 1px solid var(--line); }
   #histNav { display: flex; gap: 8px; align-items: center; margin: 0 0 8px;
            font-size: 13px; color: var(--dim); }
   #histNav button { background: #10131a; color: var(--txt); border: 1px solid var(--line);
@@ -97,8 +109,9 @@
 </head>
 <body>
 <header>
-  <h1>♞ Live Boards</h1>
-  <span class="stat" id="stat">0 games</span>
+  <h1>♞ Live Battles</h1>
+  <span class="stat" id="stat">0 live</span>
+  <button id="toggleView" aria-controls="grid">Show boards</button>
   <label>hide idle after
     <input type="number" id="idleSec" value="60" min="5" step="5"> s
   </label>
@@ -112,19 +125,11 @@
   <button id="spGo">spawn</button>
   <span id="spMsg" class="dim"></span>
 </div>
-<div id="grid"></div>
+<div id="grid" class="list"></div>
 <div id="hiddenBar"></div>
-<div id="empty" hidden>No games yet — POST /games to start one.</div>
-<div id="elo" hidden>
-  <h2>Engine ELO</h2>
-  <table>
-    <thead><tr><th>#</th><th>Engine</th><th>Rating</th><th>Games</th>
-      <th>W</th><th>D</th><th>L</th><th>Score%</th></tr></thead>
-    <tbody id="eloBody"></tbody>
-  </table>
-</div>
+<div id="empty" hidden>No live battles.</div>
 <div id="history" hidden>
-  <h2>Game history (newest first)</h2>
+  <h2>Finished games (newest first)</h2>
   <div id="histNav">
     <button id="hPrev" title="previous page">‹</button>
     <span id="hPage"></span>
@@ -168,7 +173,7 @@ document.getElementById("spGo").onclick = async () => {
 };
 loadEngines();
 
-const POLL_MS = 500;
+const POLL_MS = 1000;
 const ANIM_MS = 500;      // minimum move-animation duration
 const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR white KQkq -";
 let showAllHidden = false;
@@ -178,7 +183,22 @@ const views = new Map();  // gid -> {el, meta, board, movesEl, shown, latest,
                           //          queue, animating, previewPly}
 let lastOrder = "";       // grid child order, to skip pointless re-inserts
 let histSig = "";         // history table signature
-let eloSig = "";          // elo table signature
+let showBoards = false;
+
+function resetViews() {
+  for (const v of views.values()) v.paused = true;
+  views.clear();
+  lastOrder = "";
+  document.getElementById("grid").replaceChildren();
+}
+
+document.getElementById("toggleView").onclick = e => {
+  showBoards = !showBoards;
+  e.currentTarget.textContent = showBoards ? "Show list" : "Show boards";
+  document.getElementById("grid").classList.toggle("list", !showBoards);
+  resetViews();
+  tick();
+};
 
 function colsFor(n) {
   if (n <= 1) return 1;
@@ -328,29 +348,65 @@ function endLabel(g) {
   return g.end_reason || g.status;
 }
 
+const inProgress = g => g.status === "active" || g.status === "check";
+
+function positionScore(g, ply) {
+  const record = ply ? g.history?.[ply - 1 - (g.basePly || 0)] : null;
+  const cp = record?.cp ?? (ply ? null : g.score?.cp ?? g.history?.at(-1)?.cp);
+  const evaluated = typeof cp === "number";
+  const p = evaluated ? cp / 100 : materialDiff(fenCells(record?.fen || g.fen).filter(p => p !== " "));
+  const score = p === 0 ? "=" : (p > 0 ? "+" : "−") + Math.abs(p).toFixed(evaluated ? 2 : 0);
+  return { score, label: evaluated ? "Evaluation" : "Material" };
+}
+
+function renderBattle(g, idle, sig) {
+  let v = views.get(g.id);
+  if (!v) {
+    const el = document.createElement("div");
+    el.className = "battle";
+    el.innerHTML = `<div><div class="players"></div><code></code><small class="state"></small></div>` +
+      `<div class="notation"></div><div class="score" title="Pawns · + favors White, − favors Black"><small></small><b></b></div>`;
+    el.querySelector(".players").textContent = `${g.players?.white || "White"} vs ${g.players?.black || "Black"}`;
+    el.querySelector("code").textContent = g.id;
+    v = { el, state: el.querySelector(".state"), notation: el.querySelector(".notation") };
+    views.set(g.id, v);
+  }
+  const count = `${g.moves} ${g.moves === 1 ? "ply" : "plies"}`;
+  v.state.textContent = inProgress(g)
+    ? `${count} · ${g.turn} to move${g.status === "check" ? " (check)" : ""} · idle ${idle}s`
+    : `${count} · ${g.winner ? winLabel(g) + " wins" : endLabel(g)}`;
+  if (v.sig === sig) return;
+  v.sig = sig;
+  const { score, label } = positionScore(g);
+  v.el.querySelector(".score small").textContent = label;
+  v.el.querySelector(".score b").textContent = score;
+  // A reset supplies compact SAN up to basePly; subsequent moves have FENs too.
+  const moves = g.notation ? g.notation.split(" ") : [];
+  for (const move of g.history || []) moves.push(move.san);
+  const line = v.notation;
+  const follow = line.scrollHeight - line.clientHeight - line.scrollTop < 3;
+  const last = document.createElement("strong");
+  last.textContent = moves.pop() || "";
+  const numbered = moves.map((san, i) => i % 2 ? san : `${i / 2 + 1}. ${san}`);
+  if (moves.length % 2 === 0) numbered.push(`${moves.length / 2 + 1}.`);
+  line.replaceChildren(last.textContent ? numbered.join(" ") + " " : "No moves yet", last);
+  if (follow) line.scrollTop = line.scrollHeight;
+}
+
+// Player names can be supplied by manual game clients, not just the registry.
+function htmlText(value) {
+  return String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+}
+
 function updateMeta(v, g, idleS) {
-  const over = g.status !== "active";
+  const over = !inProgress(g);
   const pw = (g.players && g.players.white) || "White";
   const pb = (g.players && g.players.black) || "Black";
-  const md = materialDiff(g.board);
-  // Score of the position on screen: while replaying/previewing a ply, that
-  // ply's stored cp; otherwise the live position's cp. Material as last resort.
-  const h = g.history || [];
-  const ply = v.previewPly || v.playPly;
-  let cp = g.score && g.score.cp;
-  if (ply && h[ply - 1] && typeof h[ply - 1].cp === "number")
-    cp = h[ply - 1].cp;
-  let score;
-  if (typeof cp === "number") {
-    const p = cp / 100;
-    score = (p === 0 ? "=" : (p > 0 ? "+" : "−") + Math.abs(p).toFixed(2));
-  } else {
-    score = md === 0 ? "=" : (md > 0 ? "+" : "−") + Math.abs(md);
-  }
+  const { score, label } = positionScore(g, v.previewPly || v.playPly);
   v.meta.innerHTML =
-    `<span><b>${pw} vs ${pb}</b> · ${g.id.slice(0, 6)} · ${g.moves} pv` +
-    ` · <span class="score" title="position evaluation (pawns, + favors white)">${score}</span>` +
-    (g.winner ? ` · <span class="over">${winLabel(g)} wins${g.end_reason ? ` (${g.end_reason})` : ""}</span>`
+    `<span><b>${htmlText(pw)} vs ${htmlText(pb)}</b> · ${g.id.slice(0, 6)} · ${g.moves} plies` +
+    ` · <span class="score" title="${label} (pawns, + favors white)">${score}</span>` +
+    (g.winner ? ` · <span class="over">${htmlText(winLabel(g))} wins${g.end_reason ? ` (${htmlText(g.end_reason)})` : ""}</span>`
               : over ? ` · <span class="over">${endLabel(g)}</span>` : "") +
     `</span><span class="turn ${g.turn === "black" ? "black" : ""}">` +
     (over ? "finished" : `${g.turn} · idle ${idleS}s`) + `</span>`;
@@ -358,17 +414,14 @@ function updateMeta(v, g, idleS) {
 
 function updateMoves(v, g) {
   const h = g.history || [];
-  if (!h.length) {
-    v.movesEl.innerHTML = `<span class="none">no moves yet</span>`;
-    return;
-  }
   const parts = [];
-  for (let i = 0; i < h.length; i += 2) {
-    const w = h[i], b = h[i + 1];
-    parts.push(`<span class="mvn">${i / 2 + 1}.</span>` +
-      `<span class="mv${v.previewPly === w.ply ? " sel" : ""}${v.playPly === w.ply ? " now" : ""}" data-ply="${w.ply}">${w.san}</span>` +
-      (b ? ` <span class="mv${v.previewPly === b.ply ? " sel" : ""}${v.playPly === b.ply ? " now" : ""}" data-ply="${b.ply}">${b.san}</span>` : ""));
+  if (g.basePly) parts.push(`<button data-replay>Load earlier moves</button>`);
+  for (const m of h) {
+    const number = m.ply % 2 ? `${(m.ply + 1) / 2}.` : m === h[0] ? `${m.ply / 2}…` : "";
+    parts.push((number ? `<span class="mvn">${number}</span>` : "") +
+      `<span class="mv${v.previewPly === m.ply ? " sel" : ""}${v.playPly === m.ply ? " now" : ""}" data-ply="${m.ply}">${m.san}</span>`);
   }
+  if (!parts.length) parts.push(`<span class="none">no moves yet</span>`);
   if (["checkmate", "stalemate", "draw", "resigned"].includes(g.status))
     parts[parts.length - 1] += ` <span class="end">(${endLabel(g)})</span>`;
   v.movesEl.innerHTML = parts.join(" ");
@@ -388,26 +441,31 @@ function render(games) {
   const now = Date.now();
   const idleLimit = Math.max(5, +document.getElementById("idleSec").value || 60);
   const active = [], hidden = [];
+  let liveCount = 0;
   for (const g of games) {
+    if (inProgress(g)) liveCount++;
+    else if (!pinned.has(g.id)) continue;
     const idle = Math.round((now - g.updated * 1000) / 1000);
-    const shown = pinned.has(g.id) ||
-      (g.status === "active" && idle <= idleLimit && !showAllHidden);
+    const shown = pinned.has(g.id) || idle <= idleLimit || showAllHidden;
     (shown ? active : hidden).push([g, idle]);
   }
 
   const grid = document.getElementById("grid");
   const shownIds = new Set(active.map(([g]) => g.id));
   for (const [gid, v] of views)
-    if (!shownIds.has(gid)) { v.el.remove(); views.delete(gid); }
+    if (!shownIds.has(gid)) { v.paused = true; v.el.remove(); views.delete(gid); }
   const order = active.map(([g]) => g.id).join(",");
   const orderChanged = order !== lastOrder;
   for (const [g, i] of active) {
+    const sig = [g.fen, g.status, g.moves, g.winner, g.end_reason, g.score?.cp].join("|");
+    if (!showBoards) {
+      renderBattle(g, i, sig);
+      continue;
+    }
     let v = views.get(g.id);
     if (!v) {
-      // New view: never snap mid-game. Start at the opening position; the
-      // render loop below queues the whole history so every move animates.
-      const hist = g.history || [];
-      const startFen = hist.length ? START_FEN : g.fen;
+      // Start at the join position, or at the opening for a full replay.
+      const startFen = g.baseFen || (g.history?.length ? START_FEN : g.fen);
       const el = document.createElement("div");
       el.className = "game";
       const meta = document.createElement("div");
@@ -426,6 +484,7 @@ function render(games) {
       ctl.onclick = e => {
         const a = e.target.dataset && e.target.dataset.a;
         if (!a) return;
+        if (v.g.basePly && (a === "start" || a === "back")) return loadReplay(g.id, a);
         if (a === "play") {
           if (v.paused) { v.paused = false; pump(v); }
           else { v.paused = true; }
@@ -441,11 +500,11 @@ function render(games) {
           showFen(v, v.latest);
         } else if (a === "back" || a === "fwd") {
           const h = v.g.history || [];
-          const cur = v.playPly != null ? v.playPly
-            : (v.shown === START_FEN ? 0 : h.length);
+          const cur = v.playPly != null ? v.playPly - (v.g.basePly || 0)
+            : (v.shown === startFen ? 0 : h.length);
           const t = Math.max(0, Math.min(h.length, cur + (a === "fwd" ? 1 : -1)));
-          v.paused = true; v.queue = []; v.qIdx = t; v.playPly = t || null;
-          showFen(v, t ? h[t - 1].fen : START_FEN);
+          v.paused = true; v.queue = []; v.qIdx = t; v.playPly = t ? h[t - 1].ply : null;
+          showFen(v, t ? h[t - 1].fen : startFen);
         }
         ctl.querySelector('[data-a="play"]').textContent = v.paused ? "▶" : "⏸";
         updateMoves(v, v.g);
@@ -456,6 +515,7 @@ function render(games) {
             previewPly: null, wasOver: false };
       el.append(ctl);
       movesEl.onclick = e => {
+        if (e.target.hasAttribute("data-replay")) return loadReplay(g.id);
         const p = e.target.dataset && e.target.dataset.ply;
         if (!p) return;
         const ply = +p;
@@ -474,11 +534,9 @@ function render(games) {
     v.g = g;
     v.idleS = i;
     v.latest = g.fen;
-    const over = g.status !== "active";
+    const over = !inProgress(g);
     // Per-game change gate: only touch the DOM when this game's payload
     // actually changed; idle seconds update via a cheap textContent write.
-    const sig = g.fen + "|" + g.status + "|" + g.moves + "|" +
-      (g.winner || "") + "|" + (g.end_reason || "");
     if (sig !== v.sig) {
       v.sig = sig;
       updateMeta(v, g, i);
@@ -498,7 +556,7 @@ function render(games) {
         const h = g.history || [];
         const idx = h.findIndex(r => r.fen === v.shown);
         for (let i = Math.max(idx + 1, v.qIdx); i < h.length; i++) {
-          v.queue.push({ ply: i + 1, fen: h[i].fen }); v.qIdx = i + 1;
+          v.queue.push({ ply: h[i].ply, fen: h[i].fen }); v.qIdx = i + 1;
         }
         pump(v);
       }
@@ -509,114 +567,206 @@ function render(games) {
   }
   if (orderChanged) {
     lastOrder = order;
-    grid.style.setProperty("--cols", colsFor(Math.max(active.length, 1)));
+    if (showBoards) grid.style.setProperty("--cols", colsFor(active.length));
     grid.replaceChildren(...active.map(([g]) => views.get(g.id).el));
+    // New rows had no layout (and thus no scroll height) until inserted.
+    if (!showBoards) for (const line of grid.querySelectorAll(".notation")) line.scrollTop = line.scrollHeight;
   }
-  document.getElementById("empty").hidden = games.length > 0;
+  document.getElementById("empty").hidden = liveCount > 0 || active.length > 0;
   document.getElementById("stat").textContent =
-    `${games.length} game${games.length === 1 ? "" : "s"} · ${active.length} shown`;
+    `${liveCount} live · ${finishedTotal} finished`;
   document.getElementById("hiddenBar").textContent =
     hidden.length ? `${hidden.length} idle game(s) hidden.` : "";
-  renderHistory(games);
+  renderHistory(histRows, finishedTotal);
 }
 
-let histPage = 0;
+let histPage = 0, finishedTotal = 0, histRows = [];
 const HIST_PER = 10;
-function renderHistory(games) {
+function renderHistory(slice, total) {
   const hist = document.getElementById("history");
   const body = document.getElementById("histBody");
-  hist.hidden = games.length === 0;
+  hist.hidden = total === 0;
   const fmt = t => new Date(t * 1000).toLocaleString();
-  const sorted = [...games].sort((a, b) => b.created - a.created);  // newest first
-  const pages = Math.max(1, Math.ceil(sorted.length / HIST_PER));
+  const pages = Math.max(1, Math.ceil(total / HIST_PER));
   if (histPage >= pages) histPage = pages - 1;
   if (histPage < 0) histPage = 0;
   document.getElementById("hPage").textContent = `${histPage + 1} / ${pages}`;
-  const slice = sorted.slice(histPage * HIST_PER, (histPage + 1) * HIST_PER);
+  document.getElementById("hPrev").disabled = histPage === 0;
+  document.getElementById("hNext").disabled = histPage + 1 >= pages;
   const sig = histPage + "|" + slice.map(g =>
-    g.id + g.updated + (g.winner || "") + g.status).join(",");
+    g.id + g.updated + (g.winner || "") + g.status + pinned.has(g.id)).join(",");
   if (sig === histSig) return;
   histSig = sig;
   body.replaceChildren(...slice.map((g, i) => {
     const tr = document.createElement("tr");
     const result = g.winner
       ? `${winLabel(g)} wins${g.end_reason ? ` (${g.end_reason})` : ""}` :
-      g.status !== "active" ? endLabel(g) : "in progress";
+      endLabel(g);
     tr.innerHTML =
       `<td class="dim">${histPage * HIST_PER + i + 1}</td>` +
-      `<td><b>${(g.players && g.players.white) || "White"} vs ` +
-      `${(g.players && g.players.black) || "Black"}</b> ` +
+      `<td><b>${htmlText(g.players?.white || "White")} vs ` +
+      `${htmlText(g.players?.black || "Black")}</b> ` +
       `<span class="dim">${g.id.slice(0, 6)}</span></td>` +
       `<td class="dim">${fmt(g.created)}</td>` +
-      `<td class="${g.winner || g.status !== "active" ? "res" : ""}">${result}</td>` +
+      `<td class="res">${htmlText(result)}</td>` +
       `<td>${g.moves}</td>` +
       `<td class="dim">${fmt(g.updated)}</td>` +
       `<td><button class="del" title="delete game">✕</button></td>`;
     if (pinned.has(g.id)) tr.classList.add("pinned");
-    tr.title = pinned.has(g.id) ? "click to unpin" : "click to show board above";
+    tr.title = pinned.has(g.id) ? "click to unpin" : "click to pin battle above";
     tr.onclick = () => {
-      pinned.has(g.id) ? pinned.delete(g.id) : pinned.add(g.id);
+      if (pinned.delete(g.id)) {
+        liveGames.delete(g.id);
+      } else {
+        pinned.add(g.id);
+        return loadReplay(g.id);
+      }
       tick();
     };
     tr.querySelector(".del").onclick = e => {
       e.stopPropagation();
-      fetch(`/games/${g.id}`, { method: "DELETE" }).then(tick);
+      fetch(`/games/${g.id}`, { method: "DELETE" }).then(() => loadHistory(histPage));
     };
     return tr;
   }));
 }
-document.getElementById("hPrev").onclick = () => { histPage--; tick(); };
-document.getElementById("hNext").onclick = () => { histPage++; tick(); };
+document.getElementById("hPrev").onclick = () => loadHistory(Math.max(0, histPage - 1));
+document.getElementById("hNext").onclick = () => loadHistory(histPage + 1);
 
-async function tick() {
-  let games;
+const liveGames = new Map(); // current positions and explicitly pinned replays only
+let cursor = "", historyRequest = 0;
+
+async function loadHistory(page) {
+  const request = ++historyRequest;
   try {
-    const res = await fetch("/games", { cache: "no-store" });
-    if (!res.ok) throw 0;
-    games = await res.json();
-  } catch { return; }
-  render(games);
-  fetch("/elo", { cache: "no-store" }).then(r => r.ok ? r.json() : null)
-    .then(renderElo).catch(() => {});
+    const res = await fetch(`/watch/history?page=${page}&limit=${HIST_PER}`, { cache: "no-store" });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (request !== historyRequest) return;
+    histPage = data.page;
+    histRows = data.games;
+    finishedTotal = data.total;
+    tick();
+  } catch { /* retry with the next feed refresh */ }
 }
 
-function renderElo(d) {
-  const panel = document.getElementById("elo");
-  const rows = (d && d.ratings) || [];
-  const sig = JSON.stringify(rows);
-  if (sig === eloSig) return;
-  eloSig = sig;
-  panel.hidden = rows.length === 0;
-  document.getElementById("eloBody").replaceChildren(...rows.map((r, i) => {
-    const tr = document.createElement("tr");
-    tr.innerHTML =
-      `<td class="dim">${i + 1}</td>` +
-      `<td><b>${r.engine}</b></td>` +
-      `<td class="res">${r.rating}</td>` +
-      `<td class="dim">${r.games}</td>` +
-      `<td>${r.wins}</td><td>${r.draws}</td><td>${r.losses}</td>` +
-      `<td class="dim">${r.score_pct == null ? "-" : r.score_pct + "%"}</td>`;
-    return tr;
-  }));
+async function loadReplay(id, action) {
+  const before = views.get(id);
+  const backTo = before?.playPly ?? before?.g.moves;
+  try {
+    const res = await fetch(`/games/${id}`, { cache: "no-store" });
+    if (!res.ok) { pinned.delete(id); return; }
+    const full = await res.json();
+    const live = liveGames.get(id);
+    if (!pinned.has(id) && !live) return;
+    // Keep moves received on the socket while the replay was downloading.
+    if (live && live.moves > full.moves) {
+      full.history.push(...live.history.filter(m => m.ply > full.moves));
+      const { history, baseFen, basePly, notation, ...position } = live;
+      Object.assign(full, position);
+    }
+    liveGames.set(id, full);
+    if (before) before.paused = true;
+    views.delete(id);
+    lastOrder = "";
+    tick();
+    const v = views.get(id);
+    if (action === "back" && v?.board) {
+      const ply = Math.max(0, backTo - 1);
+      v.paused = true; v.queue = []; v.qIdx = ply; v.playPly = ply || null;
+      v.el.querySelector('[data-a="play"]').textContent = "▶";
+      showFen(v, ply ? full.history[ply - 1].fen : START_FEN);
+      updateMoves(v, full);
+    }
+  } catch { /* keep the current position if the replay is unavailable */ }
 }
 
+function applyFeed(feed) {
+  cursor = feed.cursor;
+  let refreshPage = feed.reset;
+  if (feed.reset) {
+    liveGames.clear();
+    resetViews();
+  }
+  for (const patch of feed.games) {
+    const { id, append, ...fields } = patch;
+    if (patch.deleted) {
+      liveGames.delete(id); pinned.delete(id);
+      refreshPage = true;
+      continue;
+    }
+    if (!inProgress(patch)) refreshPage = true;
+    if (!inProgress(patch) && !pinned.has(id)) { liveGames.delete(id); continue; }
+    let game = liveGames.get(id);
+    if (!game) {
+      if (!patch.fen) continue;
+      // A snapshot starts at the current position; a new game includes all
+      // moves since creation and can animate from the opening.
+      const basePly = append ? 0 : patch.moves;
+      game = { id, history: [], basePly, baseFen: basePly ? patch.fen : null, moves: basePly };
+      liveGames.set(id, game);
+    }
+    // Snapshots and on-demand replays can overlap an unpublished batch.
+    if (patch.moves < game.moves) continue;
+    for (const move of append || []) {
+      if (move.ply <= game.moves) continue;
+      game.history.push(move);
+      game.fen = move.fen;
+      game.board = null;
+    }
+    Object.assign(game, fields);
+  }
+  if (feed.reset) {
+    for (const id of pinned) loadReplay(id);
+  }
+  if (refreshPage) loadHistory(histPage);
+  tick();
+}
+
+function tick() {
+  render([...liveGames.values()]);
+}
+
+let polling = false;
+async function poll() {
+  if (polling) return;
+  polling = true;
+  const since = cursor;
+  try {
+    const res = await fetch(`/watch/updates?since=${since}`, { cache: "no-store", signal: AbortSignal.timeout(5000) });
+    if (!res.ok) return;
+    const feed = await res.json();
+    if (pollTimer !== null && since === cursor) applyFeed(feed);
+  } catch { /* retry on next interval */ }
+  finally { polling = false; }
+}
 function startPolling() {
-  if (pollTimer === null) pollTimer = setInterval(tick, POLL_MS);
+  if (pollTimer === null) pollTimer = setInterval(poll, POLL_MS);
 }
 function stopPolling() {
   if (pollTimer !== null) { clearInterval(pollTimer); pollTimer = null; }
 }
 
+let retryMs = 1000;
 function connectWs() {
-  const ws = new WebSocket(`ws://${location.hostname}:{{WS_PORT}}`);
-  ws.onmessage = e => { stopPolling(); render(JSON.parse(e.data)); };
-  ws.onclose = () => startPolling();  // fall back to polling
+  const scheme = location.protocol === "https:" ? "wss" : "ws";
+  const suffix = cursor ? `/?since=${cursor}` : "";
+  const ws = new WebSocket(`${scheme}://${location.hostname}:{{WS_PORT}}${suffix}`);
+  ws.onmessage = e => {
+    stopPolling();
+    retryMs = 1000;
+    applyFeed(JSON.parse(e.data));
+  };
+  ws.onclose = () => {
+    startPolling();
+    setTimeout(connectWs, retryMs);
+    retryMs = Math.min(30000, retryMs * 2);
+  };
   ws.onerror = () => ws.close();
 }
 
 connectWs();
-tick();
-startPolling();
+startPolling(); // also covers a stalled initial handshake
 
 document.getElementById("showAll").onclick = e => {
   showAllHidden = !showAllHidden;

@@ -1,5 +1,79 @@
 {
   "engines": {
+    "gpt-6.2-sol-high-ts": {
+      "cmd": [
+        "sh",
+        "run.sh"
+      ],
+      "dir": "engines/gpt-6.2-sol-high-ts",
+      "timeout": 1,
+      "sandbox": false
+    },
+    "claude-haiku-5.5-max-ts": {
+      "cmd": [
+        "bun",
+        "engine.ts"
+      ],
+      "dir": "engines/claude-haiku-5.5-max-ts",
+      "nproc": 4096,
+      "timeout": 1,
+      "sandbox": false
+    },
+    "claude-haiku-5.5-xhigh-ts": {
+      "cmd": [
+        "bun",
+        "engine.ts"
+      ],
+      "dir": "engines/claude-haiku-5.5-xhigh-ts",
+      "timeout": 1,
+      "sandbox": false,
+      "as_bytes": 4294967296,
+      "nproc": 8192
+    },
+    "qwen4-ub-iq4_xs-low-js": {
+      "cmd": [
+        "node",
+        "engine.js"
+      ],
+      "dir": "engines/qwen4-ub-iq4_xs-low-js",
+      "timeout": 12,
+      "sandbox": false,
+      "as_bytes": 4294967296,
+      "nproc": 8192
+    },
+    "qwen4-ub-iq4_xs-xhigh-js": {
+      "cmd": [
+        "node",
+        "engine.js"
+      ],
+      "dir": "engines/qwen4-ub-iq4_xs-xhigh-js",
+      "timeout": 12,
+      "sandbox": false,
+      "as_bytes": 4294967296,
+      "nproc": 8192
+    },
+    "qwen4-ub-iq4_xs-xhigh-ts": {
+      "cmd": [
+        "bun",
+        "engine.ts"
+      ],
+      "dir": "engines/qwen4-ub-iq4_xs-xhigh-ts",
+      "timeout": 12,
+      "sandbox": false,
+      "as_bytes": 4294967296,
+      "nproc": 8192
+    },
+    "qwen4-ub-iq4_xs-low-ts": {
+      "cmd": [
+        "bun",
+        "engine.ts"
+      ],
+      "dir": "engines/qwen4-ub-iq4_xs-low-ts",
+      "timeout": 12,
+      "sandbox": false,
+      "as_bytes": 4294967296,
+      "nproc": 8192
+    },
     "qwen4-ub-iq4_xs-high-go": {
       "cmd": [
         "./engine",
@@ -19,22 +93,6 @@
       "sandbox": false,
       "as_bytes": 4294967296,
       "nproc": 8192
-    },
-    "qwen4-ub-iq4_xs-xhigh-rust": {
-      "cmd": [
-        "./engine"
-      ],
-      "dir": "engines/qwen4-ub-iq4_xs-xhigh-rust",
-      "timeout": 12
-    },
-    "qwen4-ub-iq4_xs-high-rust": {
-      "cmd": [
-        "./engine",
-        "--budget-ms",
-        "900"
-      ],
-      "dir": "engines/qwen4-ub-iq4_xs-high-rust",
-      "timeout": 12
     },
     "ember-1.1-max-rust": {
       "cmd": [
@@ -90,9 +148,15 @@
     },
     "qwen4-ub-iq4_xs-high-java": {
       "cmd": [
-        "./engine",
-        "--budget-ms",
-        "900"
+        "/usr/lib/jvm/java-21-openjdk-amd64/bin/java",
+        "-Xmx256m",
+        "-XX:+UseSerialGC",
+        "-XX:ReservedCodeCacheSize=48m",
+        "-XX:-UsePerfData",
+        "-cp",
+        ".",
+        "Main",
+        "700"
       ],
       "dir": "engines/qwen4-ub-iq4_xs-high-java",
       "timeout": 12,
@@ -102,13 +166,199 @@
     },
     "qwen4-ub-iq4_xs-high-cpp": {
       "cmd": [
-        "./engine",
-        "--budget-ms",
-        "900"
+        "./engine"
       ],
       "dir": "engines/qwen4-ub-iq4_xs-high-cpp",
       "timeout": 12,
       "sandbox": true
+    },
+    "qwen4-ub-iq4_xs-high-c": {
+      "cmd": [
+        "./engine"
+      ],
+      "dir": "engines/qwen4-ub-iq4_xs-high-c",
+      "timeout": 12,
+      "sandbox": true
+    },
+    "qwen4-ub-iq4_xs-low-go": {
+      "cmd": [
+        "./engine",
+        "--budget-ms",
+        "900"
+      ],
+      "dir": "engines/qwen4-ub-iq4_xs-low-go",
+      "timeout": 12
+    },
+    "deepseek-v4.1-flash-1214-max-rust": {
+      "cmd": [
+        "./engine"
+      ],
+      "dir": "engines/deepseek-v4.1-flash-1214-max-rust",
+      "timeout": 1,
+      "sandbox": true
+    },
+    "claude-opus-5.5-med-rust": {
+      "cmd": [
+        "./engine"
+      ],
+      "dir": "engines/claude-opus-5.5-med-rust",
+      "timeout": 1,
+      "sandbox": true
+    },
+    "claude-opus-5.5-med-ts": {
+      "cmd": [
+        "./engine"
+      ],
+      "dir": "engines/claude-opus-5.5-med-ts",
+      "timeout": 1,
+      "sandbox": true
+    },
+    "qwen4-ub-iq4_xs-high-cs": {
+      "cmd": [
+        "./engine"
+      ],
+      "dir": "engines/qwen4-ub-iq4_xs-high-cs",
+      "timeout": 10,
+      "sandbox": true,
+      "as_bytes": 4294967296,
+      "nproc": 8192
+    },
+    "claude-haiku-5.5-xhigh-rust": {
+      "cmd": [
+        "./target/release/claude_haiku_5_5_xhigh_rust"
+      ],
+      "dir": "engines/claude-haiku-5.5-xhigh-rust",
+      "timeout": 1,
+      "sandbox": true
+    },
+    "seed-2.1-turbo-ts": {
+      "cmd": [
+        "node",
+        "engine.ts"
+      ],
+      "dir": "engines/seed-2.1-turbo-ts",
+      "timeout": 1,
+      "sandbox": false,
+      "as_bytes": 34359738368,
+      "nproc": 8192
+    },
+    "gemini-helium-high-ts": {
+      "cmd": [
+        "bun",
+        "engine.ts",
+        "--budget-ms",
+        "650"
+      ],
+      "dir": "engines/gemini-helium-high-ts",
+      "timeout": 1,
+      "sandbox": false,
+      "as_bytes": 4294967296,
+      "nproc": 8192
+    },
+    "gpt-6-luna-max-ts": {
+      "cmd": [
+        "bun",
+        "engine.ts",
+        "--budget-ms",
+        "650"
+      ],
+      "dir": "engines/gpt-6-luna-max-ts",
+      "timeout": 1,
+      "sandbox": false,
+      "as_bytes": 4294967296,
+      "nproc": 8192
+    },
+    "glm-5.3-flash-max-ts": {
+      "cmd": [
+        "./engine"
+      ],
+      "dir": "engines/glm-5.3-flash-max-ts",
+      "timeout": 1,
+      "sandbox": true
+    },
+    "gpt-6.3-astra-high-ts": {
+      "cmd": [
+        "bun",
+        "engine.ts",
+        "--budget-ms",
+        "650"
+      ],
+      "dir": "engines/gpt-6.3-astra-high-ts",
+      "timeout": 1,
+      "sandbox": false,
+      "as_bytes": 4294967296,
+      "nproc": 8192
+    },
+    "claude-haiku-5.5-xhigh-java": {
+      "cmd": [
+        "/usr/lib/jvm/java-21-openjdk-amd64/bin/java",
+        "-Xmx256m",
+        "-XX:+UseSerialGC",
+        "-XX:ReservedCodeCacheSize=48m",
+        "-XX:-UsePerfData",
+        "-cp",
+        ".",
+        "Main",
+        "700"
+      ],
+      "dir": "engines/claude-haiku-5.5-xhigh-java",
+      "timeout": 1,
+      "sandbox": true
+    },
+    "claude-haiku-5.5-xhigh-go": {
+      "cmd": [
+        "./engine"
+      ],
+      "dir": "engines/claude-haiku-5.5-xhigh-go",
+      "timeout": 1,
+      "sandbox": true
+    },
+    "gpt-6-luna-max-go": {
+      "cmd": [
+        "./engine",
+        "-budget-ms",
+        "500"
+      ],
+      "dir": "engines/gpt-6-luna-max-go",
+      "timeout": 2,
+      "sandbox": true
+    },
+    "qwen4-ub-iq4_xs-high-rust": {
+      "cmd": [
+        "./engine",
+        "--budget-ms",
+        "900"
+      ],
+      "dir": "engines/qwen4-ub-iq4_xs-high-rust",
+      "timeout": 12
+    },
+    "qwen4-ub-iq4_xs-xhigh-rust": {
+      "cmd": [
+        "./engine"
+      ],
+      "dir": "engines/qwen4-ub-iq4_xs-xhigh-rust",
+      "timeout": 12
+    },
+    "claude-haiku-5.5-xhigh-c": {
+      "cmd": [
+        "./engine"
+      ],
+      "dir": "engines/claude-haiku-5.5-xhigh-c",
+      "timeout": 1,
+      "sandbox": true
+    },
+    "muse-glimmer-1.5-ud_q4_k_xl-xhigh-ts": {
+      "cmd": [
+        "bun",
+        "engine.ts",
+        "--budget-ms",
+        "800"
+      ],
+      "dir": "engines/muse-glimmer-1.5-ud_q4_k_xl-xhigh-ts",
+      "timeout": 1,
+      "sandbox": false,
+      "as_bytes": 4294967296,
+      "nproc": 8192
     }
   }
 }

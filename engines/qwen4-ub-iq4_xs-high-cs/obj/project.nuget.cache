@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "dgSpecHash": "6hgPyEvp6D8=",
+  "success": true,
+  "projectFilePath": "/home/cangka/app/chess-engine/engines/qwen4-ub-iq4_xs-high-cs/engine.csproj",
+  "expectedPackageFiles": [
+    "/home/cangka/.nuget/packages/microsoft.net.illink.tasks/9.0.23/microsoft.net.illink.tasks.9.0.23.nupkg.sha512",
+    "/home/cangka/.nuget/packages/microsoft.netcore.app.runtime.linux-x64/9.0.23/microsoft.netcore.app.runtime.linux-x64.9.0.23.nupkg.sha512",
+    "/home/cangka/.nuget/packages/microsoft.aspnetcore.app.runtime.linux-x64/9.0.23/microsoft.aspnetcore.app.runtime.linux-x64.9.0.23.nupkg.sha512"
+  ],
+  "logs": []
+}

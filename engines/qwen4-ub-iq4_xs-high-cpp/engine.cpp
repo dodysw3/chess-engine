@@ -704,11 +704,16 @@ int main(int argc, char **argv) {
     while (getline(cin, line)) {
         if (line.find("\"choose\"") == string::npos) continue;
         auto getStr = [&](const char *key) -> string {
-            string pat = string("\"") + key + "\":\"";
+            // tolerant of whitespace: matches "key": "value" and "key":"value"
+            string pat = string("\"") + key + "\"";
             size_t p = line.find(pat);
             if (p == string::npos) return "";
             p += pat.size();
+            while (p < line.size() && (line[p] == ' ' || line[p] == '\t' || line[p] == ':')) p++;
+            if (p >= line.size() || line[p] != '"') return "";
+            p++;
             size_t q = line.find('"', p);
+            if (q == string::npos) return "";
             return line.substr(p, q - p);
         };
         string fen = getStr("fen");

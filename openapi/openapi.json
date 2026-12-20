@@ -516,9 +516,25 @@
         }
       }
     },
+    "/elo/sessions": {
+      "get": {
+        "summary": "List current and historical tournament stores",
+        "responses": {
+          "200": {
+            "description": "Available sessions, current first",
+            "content": { "application/json": { "schema": {
+              "type": "array", "items": { "type": "object", "properties": {
+                "id": { "type": "string" }, "label": { "type": "string" }
+              } }
+            } } }
+          }
+        }
+      }
+    },
     "/elo": {
       "get": {
         "summary": "ELO ratings per engine",
+        "parameters": [{ "in": "query", "name": "session", "description": "ID from /elo/sessions", "schema": { "type": "string", "default": "current" } }],
         "description": "Standard ELO (K=32, base 1500) computed from all finished games. Games ended by engine error are excluded.",
         "responses": {
           "200": {
