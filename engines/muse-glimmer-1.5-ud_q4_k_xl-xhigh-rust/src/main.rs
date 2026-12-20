@@ -192,14 +192,19 @@ impl Board {
     }
     fn is_attacked(&self, sq: u32, by_white: bool) -> bool {
         let base = if by_white { 0 } else { 6 };
-        // pawns: attacker pawn sits one rank behind target relative to its move dir
-        let mut pawns = self.pieces[base];
-        while pawns != 0 {
-            let s = pop_lsb(&mut pawns);
-            if pawn_attacks(s, by_white) & (1u64 << sq) != 0 { return true; }
+        let (f, r) = (file_of(sq) as i32, rank_of(sq) as i32);
+        // pawns: attacker sits one rank behind the target (relative to its advance)
+        let pr = if by_white { r - 1 } else { r + 1 };
+        if (0..8).contains(&pr) {
+            for df in [-1i32, 1] {
+                let nf = f + df;
+                if (0..8).contains(&nf) && has(self.pieces[base], (pr * 8 + nf) as u32) { return true; }
+            }
         }
-        let mut kn = self.pieces[base + 1];
-        while kn != 0 { if knight_attacks(pop_lsb(&mut kn)) & (1u64 << sq) != 0 { return true; } }
+        for (df, dr) in [(1, 2), (2, 1), (2, -1), (1, -2), (-1, -2), (-2, -1), (-2, 1), (-1, 2)] {
+            let (nf, nr) = (f + df, r + dr);
+            if (0..8).contains(&nf) && (0..8).contains(&nr) && has(self.pieces[base + 1], (nr * 8 + nf) as u32) { return true; }
+        }
         if king_attacks(sq) & self.pieces[base + 5] != 0 { return true; }
         let occ = self.occupied();
         if ray_attacks(sq, &ORTHO, occ) & (self.pieces[base + 3] | self.pieces[base + 4]) != 0 { return true; }
@@ -341,8 +346,16 @@ impl Board {
         self.halfmove = u.halfmove;
     }
 }
+#[derive(Clone, Copy)]
+struct MoveList { moves: [u32; 256], len: usize }
+impl MoveList {
+    fn new() -> Self { MoveList { moves: [0; 256], len: 0 } }
+    fn push(&mut self, m: u32) { if self.len < 256 { self.moves[self.len] = m; self.len += 1; } }
+    fn iter(&self) -> std::iter::Copied<std::slice::Iter<'_, u32>> { self.moves[..self.len].iter().copied() }
+    fn is_empty(&self) -> bool { self.len == 0 }
+}
 impl Board {
-    fn gen_pseudo(&self, captures_only: bool, out: &mut Vec<u32>) {
+    fn gen_pseudo(&self, captures_only: bool, out: &mut MoveList) {
         let white = self.side_white;
         let base = self.base();
         let own = self.own(); let enemy = self.enemy(); let occ = self.occupied();
@@ -427,16 +440,15 @@ impl Board {
             }
         }
     }
-    fn gen_legal(&self, out: &mut Vec<u32>) {
-        let mut pseudo = Vec::with_capacity(128);
+    fn gen_legal(&mut self, out: &mut MoveList) {
+        let mut pseudo = MoveList::new();
         self.gen_pseudo(false, &mut pseudo);
-        let mut board = self.clone();
-        for m in pseudo {
+        for m in pseudo.iter() {
             let mover_white = self.side_white;
-            let u = board.make(m);
-            let ksq = lsb(board.pieces[if mover_white { WK } else { BK }]);
-            if !board.is_attacked(ksq, !mover_white) { out.push(m); }
-            board.unmake(m, u);
+            let u = self.make(m);
+            let ksq = lsb(self.pieces[if mover_white { WK } else { BK }]);
+            if !self.is_attacked(ksq, !mover_white) { out.push(m); }
+            self.unmake(m, u);
         }
     }
     fn is_capture(&self, m: u32) -> bool {
@@ -585,6 +597,48 @@ fn eval_white(b: &Board) -> i32 {
             score += if white { shield * 10 * phase / 24 } else { -shield * 10 * phase / 24 };
         }
     }
+    // king safety: enemy attacks on the king zone (middlegame only)
+    if phase > 4 {
+        for white in [true, false] {
+            let ks = lsb(if white { b.pieces[WK] } else { b.pieces[BK] });
+            let zone = king_attacks(ks) | (1u64 << ks);
+            let ebase = if white { 6 } else { 0 };
+            let mut pressure = 0i32;
+            for kind in 0..5 {
+                let mut bb = b.pieces[ebase + kind];
+                while bb != 0 {
+                    let s = pop_lsb(&mut bb);
+                    let att = match kind {
+                        0 => pawn_attacks(s, !white),
+                        1 => knight_attacks(s),
+                        2 => ray_attacks(s, &DIAG, occ),
+                        3 => ray_attacks(s, &ORTHO, occ),
+                        _ => ray_attacks(s, &ORTHO, occ) | ray_attacks(s, &DIAG, occ),
+                    };
+                    pressure += (att & zone).count_ones() as i32 * [1, 2, 3, 4, 5][kind];
+                }
+            }
+            let pen = pressure * 6 * phase / 24;
+            score += if white { -pen } else { pen };
+        }
+    }
+    // rook on 7th rank, knight outpost
+    for white in [true, false] {
+        let mut rb = if white { b.pieces[WR] } else { b.pieces[BR] };
+        while rb != 0 {
+            let s = pop_lsb(&mut rb);
+            if (if white { rank_of(s) == 6 } else { rank_of(s) == 1 }) {
+                let v = 18 * eg_w / 24 + 6;
+                score += if white { v } else { -v };
+            }
+        }
+        let mut nb = if white { b.pieces[WN] } else { b.pieces[BN] };
+        while nb != 0 {
+            let s = pop_lsb(&mut nb);
+            let adv = if white { rank_of(s) } else { 7 - rank_of(s) };
+            if adv >= 4 { let v = 12 * phase / 24; score += if white { v } else { -v }; }
+        }
+    }
     score
 }
 // ---------- Search ----------
@@ -598,6 +652,7 @@ struct Searcher {
     nodes: u64,
     killers: [[u32; 2]; 128],
     history: [[i32; 64]; 64],
+    eval_cache: Vec<(u64, i32)>,
 }
 impl Searcher {
     fn new() -> Self {
@@ -605,6 +660,7 @@ impl Searcher {
             tt: vec![TTEntry { key: 0, depth: -1, flag: 0, score: 0, best: 0 }; TT_SIZE],
             deadline: Instant::now(), aborted: false, nodes: 0,
             killers: [[0; 2]; 128], history: [[0; 64]; 64],
+            eval_cache: vec![(0, i32::MIN); 1 << 20],
         }
     }
     fn time_up(&mut self) -> bool {
@@ -617,8 +673,16 @@ impl Searcher {
         if e.depth >= 0 && e.key == hash { Some(e) } else { None }
     }
     fn tt_store(&mut self, hash: u64, depth: i32, flag: u8, score: i32, best: u32) {
-        if score.abs() > MATE - 1000 { /* keep mate scores ply-relative as-is */ }
-        self.tt[(hash as usize) & (TT_SIZE - 1)] = TTEntry { key: hash, depth, flag, score, best };
+        let idx = (hash as usize) & (TT_SIZE - 1);
+        if self.tt[idx].depth > depth && self.tt[idx].key != 0 { return; }
+        self.tt[idx] = TTEntry { key: hash, depth, flag, score, best };
+    }
+    fn eval_side(&mut self, b: &Board) -> i32 {
+        let idx = (b.hash as usize) & ((1 << 20) - 1);
+        if self.eval_cache[idx].0 == b.hash { return self.eval_cache[idx].1; }
+        let sc = if b.side_white { eval_white(b) } else { -eval_white(b) };
+        self.eval_cache[idx] = (b.hash, sc);
+        sc
     }
     fn order_score(&self, b: &Board, m: u32, tt_move: u32, ply: usize) -> i32 {
         if m == tt_move { return 1_000_000; }
@@ -641,11 +705,11 @@ impl Searcher {
         if self.time_up() { return 0; }
         let in_check = b.in_check();
         if in_check {
-            let mut moves = Vec::with_capacity(32);
+            let mut moves = MoveList::new();
             b.gen_legal(&mut moves);
             if moves.is_empty() { return -MATE + ply as i32; }
             let mut best = -INF;
-            for m in moves {
+            for m in moves.iter() {
                 let u = b.make(m);
                 let sc = -self.quiesce(b, -beta, -alpha, ply + 1);
                 b.unmake(m, u);
@@ -656,16 +720,21 @@ impl Searcher {
             }
             return best;
         }
-        let mut stand_pat = if b.side_white { eval_white(b) } else { -eval_white(b) };
+        let stand_pat = self.eval_side(b);
         if stand_pat >= beta { return beta; }
         if stand_pat > alpha { alpha = stand_pat; }
-        let mut moves = Vec::with_capacity(32);
-        b.gen_pseudo(true, &mut moves);
-        // keep only legal captures / promotions
-        let mut legal = Vec::with_capacity(moves.len());
-        for m in moves { let u = b.make(m); if !b.in_check() { legal.push(m); } b.unmake(m, u); }
-        legal.sort_by_key(|&m| std::cmp::Reverse(self.order_score(b, m, 0, ply)));
-        for m in legal {
+        let mut pseudo = MoveList::new();
+        b.gen_pseudo(true, &mut pseudo);
+        let mut legal = MoveList::new();
+        for m in pseudo.iter() {
+            let mover_white = b.side_white;
+            let u = b.make(m);
+            let ksq = lsb(b.pieces[if mover_white { WK } else { BK }]);
+            if !b.is_attacked(ksq, !mover_white) { legal.push(m); }
+            b.unmake(m, u);
+        }
+        legal.moves[..legal.len].sort_by_key(|&m| std::cmp::Reverse(self.order_score(b, m, 0, ply)));
+        for m in legal.iter() {
             let victim = b.captured_value(m);
             if m_promo(m) == 0 && victim + 120 + stand_pat < alpha { continue; } // delta pruning
             let u = b.make(m);
@@ -674,9 +743,57 @@ impl Searcher {
             if self.aborted { return 0; }
             if sc > alpha { alpha = sc; }
             if alpha >= beta { break; }
-            let _ = stand_pat;
         }
         alpha
+    }
+    fn least_attacker(&self, b: &Board, target: u32, by_white: bool, occ: u64) -> Option<(usize, u32)> {
+        let base = if by_white { 0 } else { 6 };
+        let (f, r) = (file_of(target) as i32, rank_of(target) as i32);
+        // least valuable first: pawn, knight, bishop, rook, queen, king
+        let pr = if by_white { r - 1 } else { r + 1 };
+        if (0..8).contains(&pr) {
+            for df in [-1i32, 1] {
+                let nf = f + df;
+                if (0..8).contains(&nf) && has(b.pieces[base], (pr * 8 + nf) as u32) { return Some((base, (pr * 8 + nf) as u32)); }
+            }
+        }
+        for (df, dr) in [(1, 2), (2, 1), (2, -1), (1, -2), (-1, -2), (-2, -1), (-2, 1), (-1, 2)] {
+            let (nf, nr) = (f + df, r + dr);
+            if (0..8).contains(&nf) && (0..8).contains(&nr) && has(b.pieces[base + 1], (nr * 8 + nf) as u32) { return Some((base + 1, (nr * 8 + nf) as u32)); }
+        }
+        let att = ray_attacks(target, &DIAG, occ) & b.pieces[base + 2];
+        if att != 0 { return Some((base + 2, lsb(att))); }
+        let att = ray_attacks(target, &ORTHO, occ) & b.pieces[base + 3];
+        if att != 0 { return Some((base + 3, lsb(att))); }
+        let qa = ray_attacks(target, &DIAG, occ) | ray_attacks(target, &ORTHO, occ);
+        let att = qa & b.pieces[base + 4];
+        if att != 0 { return Some((base + 4, lsb(att))); }
+        let att = king_attacks(target) & b.pieces[base + 5];
+        if att != 0 { return Some((base + 5, lsb(att))); }
+        None
+    }
+    fn see(&self, b: &Board, m: u32) -> i32 {
+        let from = m_from(m); let target = m_to(m);
+        let base = b.base();
+        let mut mover_piece = WP;
+        for p in base..base + 6 { if has(b.pieces[p], from) { mover_piece = p; break; } }
+        let mut occupant_val = if m_flag(m) & 2 != 0 { 100 } else { b.captured_value(m) };
+        let mut occ = b.occupied() & !(1u64 << from) & !(1u64 << target);
+        let mut side = b.side_white;
+        let mut results = [0i32; 32]; let mut n = 0usize;
+        loop {
+            let Some((att_piece, att_sq)) = self.least_attacker(b, target, side, occ) else { break };
+            if n >= 32 { break; }
+            results[n] = occupant_val; n += 1;
+            if att_piece % 6 == 5 { break; } // king captures last
+            occ &= !(1u64 << att_sq);
+            occupant_val = if m_promo(m) != 0 && n == 1 { VALUE_MG[base + PROMO_PIECES[m_promo(m) as usize]] } else { VALUE_MG[att_piece] };
+            side = !side;
+        }
+        if n == 0 { return 0; }
+        let mut value = results[n - 1];
+        for i in (0..n - 1).rev() { value = -value + results[i]; }
+        value
     }
     fn negamax(&mut self, b: &mut Board, mut depth: i32, mut alpha: i32, beta: i32, ply: usize) -> i32 {
         if self.time_up() { return 0; }
@@ -699,7 +816,7 @@ impl Searcher {
         if in_check { depth += 1; }
         // null-move pruning
         if depth >= 3 && !in_check && ply > 0 && beta < MATE - 1000 {
-            let eval = if b.side_white { eval_white(b) } else { -eval_white(b) };
+            let eval = self.eval_side(b);
             if eval > 0 {
                 let saved_ep = b.ep; let saved_side = b.side_white; let saved_hash = b.hash;
                 b.ep = -1; b.side_white = !b.side_white; b.hash = saved_hash ^ zob().side;
@@ -710,20 +827,33 @@ impl Searcher {
                 if sc >= beta { return beta; }
             }
         }
-        let mut moves = Vec::with_capacity(64);
+        let mut moves = MoveList::new();
         b.gen_legal(&mut moves);
         if moves.is_empty() {
             return if in_check { -MATE + ply as i32 } else { 0 };
         }
-        let mut scored: Vec<(i32, u32)> = moves.into_iter().map(|m| (self.order_score(b, m, tt_best, ply), m)).collect();
-        scored.sort_by_key(|&(s, _)| std::cmp::Reverse(s));
+        let mut scored = [(0i32, 0u32); 256];
+        for (i, m) in moves.iter().enumerate() { scored[i] = (self.order_score(b, m, tt_best, ply), m); }
+        scored[..moves.len].sort_by_key(|&(s, _)| std::cmp::Reverse(s));
         let mut best_score = -INF;
         let mut best_move = scored[0].1;
-        let mut alpha_orig = alpha;
+        let alpha_orig = alpha;
         let mut move_count = 0usize;
-        for (_, m) in scored {
+        let mut static_eval: Option<i32> = None;
+        for &(_, m) in &scored[..moves.len] {
             move_count += 1;
             let is_cap = b.is_capture(m);
+            if depth <= 2 && !in_check && !is_cap && m_promo(m) == 0 && alpha < MATE - 1000 {
+                if static_eval.is_none() { static_eval = Some(self.eval_side(b)); }
+                if static_eval.unwrap() + 120 + depth * 80 <= alpha { continue; }
+            }
+            if is_cap && depth <= 4 && alpha > alpha_orig && alpha < MATE - 1000 {
+                // SEE pruning: losing captures at shallow depth (only outside PV)
+                if self.see(b, m) < -30 - depth * 10 { continue; }
+            }
+            if depth >= 3 && !in_check && !is_cap && m_promo(m) == 0 && alpha == alpha_orig && move_count > 10 + depth as usize * 4 {
+                break; // late-move pruning
+            }
             let u = b.make(m);
             let mut sc;
             if move_count == 1 {
@@ -766,8 +896,9 @@ impl Searcher {
 }
 
 fn search_root(b: &mut Board, deadline: Instant) -> u32 {
-    let mut moves = Vec::with_capacity(64);
-    b.gen_legal(&mut moves);
+    let mut ml = MoveList::new();
+    b.gen_legal(&mut ml);
+    let moves: Vec<u32> = ml.iter().collect();
     if moves.is_empty() { return 0; }
     if moves.len() == 1 { return moves[0]; }
     let mut s = Searcher::new();
@@ -800,6 +931,9 @@ fn search_root(b: &mut Board, deadline: Instant) -> u32 {
             if sc > alpha { alpha = sc; }
         }
         if s.aborted { break; }
+        if std::env::var("MUSE_DEBUG").is_ok() {
+            eprintln!("depth {} score {} nodes {} elapsed_ms {} best {}-{}", depth, cur_score, s.nodes, deadline.saturating_duration_since(Instant::now()).as_millis(), sq_name(m_from(cur_best)), sq_name(m_to(cur_best)));
+        }
         best = cur_best;
         ordered = vec![best];
         ordered.extend(local_ordered.iter().cloned().filter(|&m| m != best));
@@ -810,11 +944,11 @@ fn search_root(b: &mut Board, deadline: Instant) -> u32 {
 }
 fn perft(b: &mut Board, depth: u32) -> u64 {
     if depth == 0 { return 1; }
-    let mut moves = Vec::with_capacity(64);
+    let mut moves = MoveList::new();
     b.gen_legal(&mut moves);
-    if depth == 1 { return moves.len() as u64; }
+    if depth == 1 { return moves.len as u64; }
     let mut n = 0;
-    for m in moves { let u = b.make(m); n += perft(b, depth - 1); b.unmake(m, u); }
+    for m in moves.iter() { let u = b.make(m); n += perft(b, depth - 1); b.unmake(m, u); }
     n
 }
 // ---------- JSON helpers (request is machine-generated, simple extraction) ----------
@@ -854,13 +988,13 @@ fn extract_string_array(json: &str, key: &str) -> Vec<String> {
 }
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    let mut budget_ms: u64 = 850;
+    let mut budget_ms: u64 = 900;
     let mut perft_fen: Option<String> = None;
     let mut perft_depth: u32 = 0;
     let mut i = 1;
     while i < args.len() {
         match args[i].as_str() {
-            "--budget-ms" if i + 1 < args.len() => { budget_ms = args[i + 1].parse().unwrap_or(850); i += 2; }
+            "--budget-ms" if i + 1 < args.len() => { budget_ms = args[i + 1].parse().unwrap_or(900); i += 2; }
             "--perft" if i + 2 < args.len() => { perft_fen = Some(args[i + 1].clone()); perft_depth = args[i + 2].parse().unwrap_or(0); i += 3; }
             _ => i += 1,
         }
@@ -874,10 +1008,8 @@ fn main() {
         let (to_s, promo) = match to_s.split_once(':') { Some((a,b)) => (a, b.chars().next().unwrap_or('0') as u8 - b'0'), None => (to_s, 0u8) };
         let promo_code = match promo { 4 => 4, 3 => 3, 2 => 2, 1 => 1, _ => 0 };
         if let Some(mut b) = Board::parse_fen(&fen) {
-            let mut mv = Vec::new(); b.gen_legal(&mut mv);
-            let target = mk_move(parse_sq(from_s).unwrap(), parse_sq(to_s).unwrap(), promo_code, 0);
-            // find matching legal move (flag may differ)
-            let found = mv.into_iter().find(|m| m_from(*m)==parse_sq(from_s).unwrap() && m_to(*m)==parse_sq(to_s).unwrap() && m_promo(*m)==promo_code);
+            let mut mv = MoveList::new(); b.gen_legal(&mut mv);
+            let found = mv.iter().find(|&m| m_from(m)==parse_sq(from_s).unwrap() && m_to(m)==parse_sq(to_s).unwrap() && m_promo(m)==promo_code);
             match found {
                 Some(m) => { let _ = b.make(m); println!("{}", b.to_fen()); }
                 None => println!("move not legal: {}", mvpart),
@@ -888,22 +1020,22 @@ fn main() {
     if let Some(fen) = args.iter().find(|a| a.starts_with("hashcheck:")).map(|s| s[10..].to_string()) {
         if let Some(mut b) = Board::parse_fen(&fen) {
             let orig = (b.pieces, b.white, b.black, b.side_white, b.castling, b.ep, b.halfmove, b.hash);
-            let mut mv = Vec::new(); b.gen_legal(&mut mv);
-            for m in &mv {
-                let u = b.make(*m);
-                b.unmake(*m, u);
+            let mut mv = MoveList::new(); b.gen_legal(&mut mv);
+            for m in mv.iter() {
+                let u = b.make(m);
+                b.unmake(m, u);
                 let now = (b.pieces, b.white, b.black, b.side_white, b.castling, b.ep, b.halfmove, b.hash);
-                if now != orig { println!("CORRUPT {}-{} promo={} flag={} hash {} vs {}", sq_name(m_from(*m)), sq_name(m_to(*m)), m_promo(*m), m_flag(*m), now.7, orig.7); }
+                if now != orig { println!("CORRUPT {}-{} promo={} flag={} hash {} vs {}", sq_name(m_from(m)), sq_name(m_to(m)), m_promo(m), m_flag(m), now.7, orig.7); }
             }
-            println!("checked {}", mv.len());
+            println!("checked {}", mv.len);
         }
         return;
     }
     if let Some(fen) = args.iter().find(|a| a.starts_with("dump:")).map(|s| s[5..].to_string()) {
-        if let Some(b) = Board::parse_fen(&fen) {
-            let mut mv = Vec::new(); b.gen_legal(&mut mv);
-            for m in &mv { println!("{}-{} promo={} flag={}", sq_name(m_from(*m)), sq_name(m_to(*m)), m_promo(*m), m_flag(*m)); }
-            println!("count {}", mv.len());
+        if let Some(mut b) = Board::parse_fen(&fen) {
+            let mut mv = MoveList::new(); b.gen_legal(&mut mv);
+            for m in mv.iter() { println!("{}-{} promo={} flag={}", sq_name(m_from(m)), sq_name(m_to(m)), m_promo(m), m_flag(m)); }
+            println!("count {}", mv.len);
         }
         return;
     }
