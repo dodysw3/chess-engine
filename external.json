@@ -359,6 +359,25 @@
       "sandbox": false,
       "as_bytes": 4294967296,
       "nproc": 8192
+    },
+    "qwen4-ub-iq4_xs-high-js": {
+      "cmd": [
+        "node",
+        "engine.js"
+      ],
+      "dir": "engines/qwen4-ub-iq4_xs-high-js",
+      "timeout": 12,
+      "sandbox": false,
+      "as_bytes": 4294967296,
+      "nproc": 8192
+    },
+    "muse-glimmer-1.5-ud_q4_k_xl-xhigh-rust": {
+      "cmd": [
+        "./engine"
+      ],
+      "dir": "engines/muse-glimmer-1.5-ud_q4_k_xl-xhigh-rust",
+      "timeout": 1,
+      "sandbox": true
     }
   }
 }
