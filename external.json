@@ -1,5 +1,13 @@
 {
   "engines": {
+    "claude-haiku-5.5-max-go": {
+      "cmd": [
+        "./claude-haiku-5.5-max-go"
+      ],
+      "dir": "engines/claude-haiku-5.5-max-go",
+      "timeout": 1,
+      "sandbox": true
+    },
     "gpt-6.2-sol-high-ts": {
       "cmd": [
         "sh",
@@ -378,6 +386,31 @@
       "dir": "engines/muse-glimmer-1.5-ud_q4_k_xl-xhigh-rust",
       "timeout": 1,
       "sandbox": true
+    },
+    "muse-glimmer-1.5-ud_q4_k_xl-xhigh-go": {
+      "cmd": [
+        "./engine",
+        "--budget-ms",
+        "850"
+      ],
+      "dir": "engines/muse-glimmer-1.5-ud_q4_k_xl-xhigh-go",
+      "timeout": 1,
+      "sandbox": true
+    },
+    "claude-haiku-5.5-xhigh-cpp": {
+      "cmd": [
+        "./engine"
+      ],
+      "dir": "engines/claude-haiku-5.5-xhigh-cpp",
+      "timeout": 12,
+      "sandbox": true
+    },
+    "glm-5.4-max-c": {
+      "cmd": [
+        "./engine"
+      ],
+      "dir": "engines/glm-5.4-max-c",
+      "timeout": 1
     }
   }
 }

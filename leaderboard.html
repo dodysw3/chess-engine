@@ -127,7 +127,7 @@ async function load() {
 let gamesCache = null;
 async function showGames(engine) {
   const box = document.getElementById("detail");
-  if (!gamesCache) gamesCache = await (await fetch("/games", { cache: "no-store" })).json();
+  if (!gamesCache) gamesCache = await (await fetch("/games?summary=1", { cache: "no-store" })).json();
   const mine = gamesCache.filter(g => g.players.white === engine || g.players.black === engine)
     .sort((a, b) => (b.created ?? 0) - (a.created ?? 0));
   const rows = mine.map(g => {
@@ -135,7 +135,7 @@ async function showGames(engine) {
     const res = g.winner === (white ? "white" : "black") ? "W" :
       g.status === "draw" || g.status === "stalemate" ? "D" : g.winner ? "L" : "?";
     return `<tr><td>${white ? "white" : "black"}</td><td>${white ? g.players.black : g.players.white}</td>` +
-      `<td class="res-${res}">${res}</td><td>${g.plies ?? "-"}</td><td>${g.end_reason ?? g.status}</td>` +
+      `<td class="res-${res}">${res}</td><td>${g.moves ?? "-"}</td><td>${g.end_reason ?? g.status}</td>` +
       `<td>${(g.opening ?? []).join(" ") || "standard"}</td></tr>`;
   }).join("");
   box.innerHTML = `<h2>${engine} — ${mine.length} games in this session</h2>` +

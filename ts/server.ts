@@ -293,7 +293,7 @@ function gameScore(g: Game) {
 function gameSummary(id: string) {
   const g = GAMES[id];
   return { id, status: g.status, end_reason: g.end_reason, moves: g.plies, winner: g.winner,
-    players: g.players, created: g.created, updated: g.updated };
+    players: g.players, created: g.created, updated: g.updated, opening: g.opening };
 }
 
 function gameView(id: string) {
@@ -489,7 +489,8 @@ const server = createServer((req, res) => {
     }
     if (req.method === "GET" && u === "/engines")
       return send(200, { engines: [...BUILTIN, ...Object.keys(EXTERNAL)].sort() });
-    if (req.method === "GET" && u === "/games") return send(200, Object.keys(GAMES).map(gameView));
+    if (req.method === "GET" && u === "/games")
+      return send(200, Object.keys(GAMES).map(new URLSearchParams(query).get("summary") === "1" ? gameSummary : gameView));
     const fail = (status: number, code: string, message: string) => send(status, { error: { code, message } });
     if (req.method === "POST" && u === "/games") {
       const b: any = await body();

@@ -76,20 +76,37 @@ def _read_board(fen):
             else:
                 board[row * 8 + col] = _CHAR_TO_PIECE[ch]
                 col += 1
-    # The battle verifier occasionally serializes absent castling rights as an
-    # empty field; split() then yields five fields instead of standard six.
-    if len(fields) == 5:
-        rights_text, ep_field, halfmove_field = "", fields[2], fields[3]
-    else:
-        rights_text = fields[2] if len(fields) > 2 else "-"
-        ep_field = fields[3] if len(fields) > 3 else "-"
-        halfmove_field = fields[4] if len(fields) > 4 else "0"
+    rights_text, ep_field, halfmove_field = "", "-", "0"
+    # Standard FEN has six fields. Battle positions may omit the clocks, and
+    # an empty castling field may disappear when whitespace is split.
+    if len(fields) == 5 and fields[3].isdigit() and fields[4].isdigit():
+        # Empty castling field: board, turn, ep, halfmove, fullmove.
+        ep_field, halfmove_field = fields[2], fields[3]
+    elif len(fields) > 2:
+        token = fields[2]
+        has_castling_field = token == "-" or all(ch in "KQkq" for ch in token)
+        if has_castling_field:
+            rights_text = token
+            if len(fields) > 3 and not fields[3].isdigit():
+                ep_field = fields[3]
+            if len(fields) > 4 and fields[4].isdigit():
+                halfmove_field = fields[4]
+            elif len(fields) > 3 and fields[3].isdigit():
+                halfmove_field = fields[3]
+        else:
+            # Some runners emit board/turn/ep when castling rights are empty.
+            ep_field = token
+            if len(fields) > 3 and fields[3].isdigit():
+                halfmove_field = fields[3]
     rights = ((_CASTLE_K if "K" in rights_text else 0)
               | (_CASTLE_Q if "Q" in rights_text else 0)
               | (_CASTLE_k if "k" in rights_text else 0)
               | (_CASTLE_q if "q" in rights_text else 0))
     ep_text = ep_field if ep_field != "-" else None
-    ep = (8 - int(ep_text[1])) * 8 + ord(ep_text[0]) - 97 if ep_text else -1
+    if ep_text and len(ep_text) == 2 and ep_text[0] in "abcdefgh" and ep_text[1] in "12345678":
+        ep = (8 - int(ep_text[1])) * 8 + ord(ep_text[0]) - 97
+    else:
+        ep = -1
     halfmove = int(halfmove_field)
     return board, rights, ep, halfmove
 
@@ -351,8 +368,9 @@ class SearchTimeout(Exception):
 
 
 class Searcher:
-    def __init__(self, seconds):
+    def __init__(self, seconds, node_limit=256):
         self.deadline = time.perf_counter() + seconds
+        self.node_limit = node_limit
         self.nodes = 0
         self.tt = {}
         self.killers = [[None, None] for _ in range(128)]
@@ -361,7 +379,9 @@ class Searcher:
         self.age = 0
 
     def check_time(self):
-        if time.perf_counter() >= self.deadline:
+        # A fixed node cap makes same-seed replays deterministic; the clock is
+        # only a last-resort guard for unusually slow hosts.
+        if self.nodes >= self.node_limit or time.perf_counter() >= self.deadline:
             raise SearchTimeout
 
     @staticmethod
@@ -687,14 +707,15 @@ class Searcher:
         return best_score, best_move
 
 
-@register("gpt~6~luna~max~py")
+@register("gpt-6-luna-max-py")
 class Gpt6LunaMaxPy(Engine):
     """Iterative-deepening Python engine with a bounded per-move search."""
 
     def __init__(self, seed=None):
         self.seed = seed
-        # Keep the default below the repository's 50 ms/move verifier threshold.
-        self.search_seconds = 0.032
+        # The node cap normally keeps moves below 50 ms. Keep a wall-clock
+        # backstop below the harness's one-second per-move limit.
+        self.search_seconds = 0.75
         self.table = {}
 
     def choose(self, fen, turn, legal_moves, ply):

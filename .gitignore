@@ -11,3 +11,4 @@ records/
 # oversized compiled engine binaries (build from source)
 engines/glm-5.3-flash-max-ts/engine
 engines/claude-opus-5.5-med-ts/engine
+engines/muse-glimmer-1.5-ud_q4_k_xl-xhigh-go/engine
