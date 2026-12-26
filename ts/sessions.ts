@@ -3,8 +3,9 @@ import { existsSync, lstatSync, readFileSync, readdirSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { Worker, parentPort, workerData } from "node:worker_threads";
 import { computeElo } from "./elo.ts";
+import { computeGlicko, season4RatingPeriods, usesGlicko } from "./glicko.ts";
 
-type Ratings = ReturnType<typeof computeElo>;
+type Ratings = ReturnType<typeof computeElo> | ReturnType<typeof computeGlicko>;
 const season = /^(archive-)?season-(\d+)((?:-[a-z0-9]+)*)$/i;
 function label(name: string) {
   const match = season.exec(name);
@@ -17,7 +18,11 @@ function label(name: string) {
 // and invalidate results if another session's store is replaced.
 if (parentPort && workerData?.ratingsFile) {
   const { games } = JSON.parse(readFileSync(workerData.ratingsFile, "utf8"));
-  parentPort.postMessage(computeElo(Object.values(games)));
+  if (usesGlicko(workerData.ratingsFile)) {
+    let manifest = null;
+    try { manifest = JSON.parse(readFileSync(join(dirname(workerData.ratingsFile), "manifest.json"), "utf8")); } catch {}
+    parentPort.postMessage(computeGlicko(Object.values(games), manifest ? season4RatingPeriods(manifest, games) : {}));
+  } else parentPort.postMessage(computeElo(Object.values(games)));
 }
 function readRatings(file: string) {
   return new Promise<Ratings>((resolve, reject) => {

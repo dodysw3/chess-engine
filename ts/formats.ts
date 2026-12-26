@@ -1,4 +1,5 @@
 import { computeElo, type Result } from "./elo.ts";
+import { computeGlicko, season4RatingPeriods } from "./glicko.ts";
 
 export const ENGINES = [
   "claude-haiku-5.5-max-ts", "claude-haiku-5.5-xhigh-rust", "claude-haiku-5.5-xhigh-ts",
@@ -23,8 +24,9 @@ export const OPENINGS: Record<string, string[]> = {
   english: "c4 e5 Nc3 Nf6 g3 d5".split(" "),
 };
 const FINALS = ["sicilian", "queens-gambit", "kings-indian", "french"];
-export const EVENTS = ["season-2", "season-3", "season-3-finals", "season-3-swiss"];
+export const EVENTS = ["season-2", "season-3", "season-3-finals", "season-3-swiss", "season-4"];
 export const SEED = 20261219;
+export const MAX_SEASON4_GAMES = 10;
 export interface Task {
   white: string; black: string; opening?: string; round?: number; quota: number;
   gids: string[]; retries: number; status: "pending" | "running" | "done" | "failed"; started: number | null;
@@ -33,7 +35,8 @@ export interface Task {
 }
 export interface Manifest {
   event?: string; seed: number; created: number; engines?: string[];
-  tasks: Record<string, Task>; rounds?: number; byes?: string[];
+  tasks: Record<string, Task>; rounds?: number; byes?: string[]; priority_engines?: string[];
+  placement_games?: number;
 }
 export interface Game extends Result {
   players: { white: string; black: string }; created: number; opening?: string[];
@@ -62,17 +65,75 @@ function addPair(m: Manifest, a: string, b: string, opening: string, round: numb
       gids: [], retries: 0, started: null, status: "pending" };
   }
 }
-export function newEvent(event: string, engines = ENGINES, rounds?: number): Manifest {
+const activeFilter = (active?: ReadonlySet<string>) => (name: string) => !active || active.has(name);
+function activeResults(results: Games, allowed: (name: string) => boolean): Games {
+  return Object.fromEntries(Object.entries(results).filter(([, g]) =>
+    allowed(g.players.white) && allowed(g.players.black)));
+}
+function placementAnchors(m: Manifest, existing: string[], games: Games, active?: ReadonlySet<string>) {
+  if (!existing.length) return [];
+  const allowed = activeFilter(active);
+  const eligible = activeResults(official(m, games), allowed);
+  const ratings = new Map(computeGlicko(Object.values(eligible), season4RatingPeriods(m, eligible)).ratings.map(r => [r.engine, r.rating]));
+  const ranked = [...existing].sort((a, b) =>
+    (ratings.get(b) ?? 1500) - (ratings.get(a) ?? 1500) || a.localeCompare(b));
+  const count = Math.min(MAX_SEASON4_GAMES / 2, ranked.length);
+  if (count === 1) return [ranked[0]];
+  return [...new Set(Array.from({ length: count }, (_, i) => ranked[Math.round(i * (ranked.length - 1) / (count - 1))] ))];
+}
+function addPlacement(m: Manifest, added: string[], anchors: string[]) {
+  const round = Math.max(0, ...Object.values(m.tasks).map(t => t.round ?? 0)) + 1;
+  const lines = ["standard", "italian"];
+  for (const name of added)
+    for (const [i, anchor] of anchors.entries()) addPair(m, name, anchor, lines[i % lines.length], round);
+}
+export function extendSeason4(m: Manifest, field: string[], games: Games = {}, active?: ReadonlySet<string>) {
+  if (m.event !== 'season-4' || !m.engines) throw Error('Expected Season 4 manifest');
+  const allowed = activeFilter(active);
+  const existing = [...m.engines].filter(allowed), added = field.filter(name => allowed(name) && !m.engines!.includes(name));
+  if (!added.length) return false;
+  m.priority_engines = added;
+  // A fresh open field starts as a five-round, color-reversed Swiss: ten games each.
+  if (!m.rounds && existing.length < 2 && Object.keys(m.tasks).length === 0) {
+    m.engines = [...m.engines, ...added];
+    m.placement_games = MAX_SEASON4_GAMES;
+    const rounds = Math.min(MAX_SEASON4_GAMES / 2, Math.floor([...m.engines].filter(allowed).length / 2));
+    if (rounds >= 1) { m.rounds = rounds; m.byes = []; nextSwiss(m, games, active); }
+    return true;
+  }
+  if (m.rounds) {
+    m.engines = [...m.engines, ...added];
+    const tasks = Object.values(m.tasks).filter(t => allowed(t.white) && allowed(t.black));
+    const maxRound = Math.max(0, ...tasks.map(t => t.round ?? 0));
+    const finished = maxRound >= m.rounds && tasks.every(t => t.status === 'done' || t.status === 'failed');
+    if (!finished) return true; // Entrants join any remaining Swiss rounds.
+    m.placement_games ??= MAX_SEASON4_GAMES;
+    addPlacement(m, added, placementAnchors(m, existing, games, active));
+    return true;
+  }
+  // Legacy all-pairs Season 4 manifests keep their completed history. New
+  // entrants get a bounded placement slate instead of another full round robin.
+  m.engines = [...m.engines, ...added];
+  m.placement_games = MAX_SEASON4_GAMES;
+  addPlacement(m, added, placementAnchors(m, existing, games, active));
+  return true;
+}
+export function newEvent(event: string, engines = event === 'season-4' ? [] : ENGINES, rounds?: number): Manifest {
   const n = engines.length;
-  if (!EVENTS.includes(event) || n < 2 || new Set(engines).size !== n) throw Error("Invalid event or field");
+  if (!EVENTS.includes(event) || (n < 2 && event !== 'season-4') || new Set(engines).size !== n) throw Error("Invalid event or field");
   const m: Manifest = { event, seed: SEED, created: now(), engines: [...engines], tasks: {} };
-  if (event === "season-3-swiss") {
-    m.rounds = rounds ?? Math.min(Math.ceil(Math.log2(n)) + 1, Math.floor(n / 2));
-    if (!Number.isInteger(m.rounds) || m.rounds < 1 || m.rounds > n / 2) throw Error("Invalid Swiss round count");
+  if (event === "season-4") m.placement_games = MAX_SEASON4_GAMES;
+  if (event === "season-3-swiss" || (event === "season-4" && n >= 2)) {
+    const limit = event === "season-4" ? MAX_SEASON4_GAMES / 2 : Infinity;
+    m.rounds = rounds ?? (event === "season-4"
+      ? Math.min(limit, Math.floor(n / 2))
+      : Math.min(Math.ceil(Math.log2(n)) + 1, Math.floor(n / 2)));
+    if (!Number.isInteger(m.rounds) || m.rounds < 1 || m.rounds > n / 2 || m.rounds > limit) throw Error("Invalid Swiss round count");
     m.byes = [];
     nextSwiss(m, {});
     return m;
   }
+  if (event === "season-4") return m;
   if (event === "season-3-finals" && n !== 8) throw Error("Championship requires eight qualifiers");
   const rng = random(SEED);
   const lines = event === "season-3" ? ["standard", "italian"] : [event === "season-2" ? "standard" : FINALS[0]];
@@ -126,15 +187,16 @@ function matchPoints(results: Games, byes: string[] = []) {
   }
   return points;
 }
-function nextSwiss(m: Manifest, games: Games) {
+function nextSwiss(m: Manifest, games: Games, active?: ReadonlySet<string>) {
   const round = Math.max(0, ...Object.values(m.tasks).map(t => t.round!)) + 1;
   if (round > m.rounds!) return false;
-  const results = official(m, games), played = blocks(results), points = matchPoints(results, m.byes);
-  const order = shuffle([...m.engines!], random(m.seed + round));
+  const eligible = activeFilter(active);
+  const results = activeResults(official(m, games), eligible), played = blocks(results), points = matchPoints(results, m.byes);
+  const order = shuffle([...m.engines!].filter(eligible), random(m.seed + round));
   order.sort((a, b) => (points.get(b) ?? 0) - (points.get(a) ?? 0));
   if (order.length % 2) {
     const i = order.findLastIndex(e => !m.byes!.includes(e));
-    m.byes!.push(...order.splice(i, 1));
+    if (i >= 0) m.byes!.push(...order.splice(i, 1));
   }
   const pairs: string[][] = [];
   const allowed = (a: string, b: string) => !played[pairKey(a, b)];
@@ -156,9 +218,10 @@ function nextSwiss(m: Manifest, games: Games) {
   for (const [a, b] of pairs) addPair(m, a, b, lines[(round - 1) % lines.length], round);
   return true;
 }
-export function advance(m: Manifest, games: Games) {
-  if (Object.values(m.tasks).some(t => t.status !== "done")) return false;
-  if (m.event === "season-3-swiss") return nextSwiss(m, games);
+export function advance(m: Manifest, games: Games, active?: ReadonlySet<string>) {
+  const allowed = activeFilter(active);
+  if (Object.values(m.tasks).some(t => allowed(t.white) && allowed(t.black) && t.status !== "done")) return false;
+  if (m.event === "season-3-swiss" || (m.event === "season-4" && m.rounds)) return nextSwiss(m, games, active);
   if (m.event !== "season-3-finals") return false;
   let added = false;
   for (const [key, pair] of Object.entries(blocks(official(m, games)))) {
@@ -189,14 +252,21 @@ function intervals(results: Games, seed: number, samples: number) {
     return [name, [.025, .975].map(q => values[Math.floor(q * values.length)])];
   }));
 }
-export function standings(m: Manifest, games: Games, samples = 0) {
-  const results = official(m, games), points = matchPoints(results, m.byes);
-  const bounds = intervals(results, m.seed, samples);
-  const rows = computeElo(Object.values(results)).ratings.map(r => ({ ...r, points: r.wins + r.draws / 2,
-    match_points: points.get(r.engine) ?? 0, ...(samples ? { elo_95: bounds.get(r.engine) ?? null } : {}) }));
+export function standings(m: Manifest, games: Games, samples = 0, active?: ReadonlySet<string>) {
+  const allowed = activeFilter(active);
+  const results = activeResults(official(m, games), allowed), points = matchPoints(results, m.byes);
+  const glicko = m.event === "season-4" && !!m.placement_games;
+  const bounds = glicko ? new Map<string, number[]>() : intervals(results, m.seed, samples);
+  const ratings = glicko ? computeGlicko(Object.values(results), season4RatingPeriods(m, games)).ratings :
+    computeElo(Object.values(results)).ratings;
+  const rows = ratings.filter(r => allowed(r.engine)).map(r => ({ ...r, points: r.wins + r.draws / 2,
+    match_points: points.get(r.engine) ?? 0, ...(!glicko && samples ? { elo_95: bounds.get(r.engine) ?? null } : {}) }));
   if (m.event && m.event !== "season-2") {
-    const primary = m.event === "season-3" ? "points" : "match_points";
-    rows.sort((a, b) => b[primary] - a[primary] || b.rating - a.rating || a.engine.localeCompare(b.engine));
+    const primary = (m.event === "season-3" || (m.event === "season-4" && !m.placement_games)) ? "points" :
+      m.event === "season-4" ? "rating" : "match_points";
+    rows.sort((a, b) => b[primary] - a[primary] ||
+      (glicko && "rd" in a && "rd" in b ? a.rd - b.rd : 0) ||
+      (primary !== "rating" ? b.rating - a.rating : 0) || a.engine.localeCompare(b.engine));
   }
   return rows;
 }

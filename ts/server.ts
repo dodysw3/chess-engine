@@ -1,8 +1,10 @@
 // TypeScript HTTP and WebSocket server. Only engine plugins run out of process.
 import { computeElo } from "./elo.ts";
+import { computeGlicko, season4RatingPeriods, usesGlicko } from "./glicko.ts";
 import { sessions, archivedRatings } from "./sessions.ts";
 import { evaluate, score } from "./score.ts";
 import { writerLock } from "./lock.ts";
+import { engineStatus, fingerprintsFor, loadRegistry, setEngineStatus, type RatingSnapshot } from "./registry.ts";
 import { loadStore, backup, backupSync, type Game } from "./store.ts";
 import { createServer } from "node:http";
 import { createHash } from "node:crypto";
@@ -23,6 +25,18 @@ if (!Number.isSafeInteger(MAX_GAMES) || MAX_GAMES < 1) throw new Error("CHESS_MA
 const STATE = process.env.CHESS_STATE_FILE || join(ROOT, "records", "games.json");
 const EXTERNAL = JSON.parse(readFileSync(join(ROOT, "external.json"), "utf8")).engines;
 
+const SAN_CACHE = new Map<string, string[]>();
+const resetsClock = (san: string) => san[0] === san[0].toLowerCase() || san.includes("x") || san.includes("=");
+const cleanCheck = process.argv[2] === '--qualify-entry';
+const event = basename(dirname(STATE));
+const gate = event === 'season-4' || cleanCheck ? await import('./qualification.ts') : null;
+if (process.argv[2] === '--qualify' || cleanCheck) {
+  const { qualify } = await import('./qualification.ts');
+  const name = process.argv[3];
+  if (!name || process.argv.length !== 4) throw Error('Usage: node ts/server.ts --qualify NAME');
+  process.exit(await qualify(name, gate ? gate.entrySpec(name) : EXTERNAL[name], {initialGame, applyMove, sanList, makeEngine}));
+}
+
 // Keep the PID marker for compatibility with older deployments.
 const release = writerLock(STATE + ".writer");
 const lockPath = STATE + ".lock";
@@ -35,7 +49,8 @@ writeFileSync(lockPath, String(process.pid));
 const tmp = STATE + ".tmp" + process.pid;
 // First unpublished history index per game; null means a new game.
 const changed = new Map<string, number | null>();
-let eloCache: ReturnType<typeof computeElo> | undefined;
+let eloCache: ReturnType<typeof computeElo> | ReturnType<typeof computeGlicko> | undefined;
+let eloCacheKey = "";
 let dirty = false, flushing = false;
 
 function save(gid: string, from: number | null = GAMES[gid]?.plies ?? 0) {
@@ -105,9 +120,21 @@ setInterval(() => { for (const id of activeIds) expire(id); }, 1000);
 // ---- engines ----
 type Engine = { choose(fen: string, turn: string, legal: string[], ply: number, error: string | null): Promise<Record<string, unknown>>; close(): void };
 
-function makeEngine(name: string): Engine {
+function makeEngine(name: string, strict = false, referenceSeed?: number): Engine {
+  if (gate && referenceSeed === undefined) {
+    const dir = join(ROOT, gate.entrySpec(name).dir);
+    // Qualification pins the candidate alone on its lane CPU; the driver stays on the other CPU.
+    const pin = process.env.CHESS_QUAL_CANDIDATE_CPU;
+    if (pin !== undefined && !/^\d+$/.test(pin)) throw Error('CHESS_QUAL_CANDIDATE_CPU must be a CPU number');
+    const sandbox = [join(ROOT, 'tools/season4-sandbox'), 'play', dir, './engine'];
+    return processEngine(pin !== undefined ? ['taskset', '-c', pin, ...sandbox] : sandbox, 1, undefined, true);
+  }
   const spec = EXTERNAL[name];
-  if (!spec) return processEngine(["python3", join(ROOT, "engines", "py_worker.py"), name], 30);
+  if (!spec || referenceSeed !== undefined) {
+    const args = ["python3", join(ROOT, "engines", "py_worker.py"), name];
+    if (referenceSeed !== undefined) args.push(String(referenceSeed));
+    return processEngine(args, strict ? 1 : 30, undefined, strict);
+  }
   const dir = join(ROOT, spec.dir);
   const argv = spec.sandbox === false
     ? spec.cmd
@@ -115,11 +142,11 @@ function makeEngine(name: string): Engine {
        "--ro-bind", "/lib64", "/lib64", "--bind", dir, "/engine", "--tmpfs", "/tmp", "--dev", "/dev",
        "--proc", "/proc", "--unshare-net", "--unshare-pid", "--die-with-parent", "--clearenv",
        "--setenv", "PATH", "/usr/bin:/bin", "--chdir", "/engine", ...spec.cmd];
-  return processEngine(argv, Number(spec.timeout || 1), spec.sandbox === false ? dir : undefined);
+  return processEngine(argv, strict ? Math.min(1, Number(spec.timeout || 1)) : Number(spec.timeout || 1), spec.sandbox === false ? dir : undefined, strict);
 }
 
 // Both engine protocols are JSON lines, with one outstanding choose per worker.
-function processEngine(argv: string[], timeout: number, cwd?: string): Engine {
+function processEngine(argv: string[], timeout: number, cwd?: string, strict = false): Engine {
   function start() {
     const child = spawn(argv[0], argv.slice(1), { stdio: ["pipe", "pipe", "inherit"], cwd });
     const worker = { child, pending: null as null | ((err: Error) => void) };
@@ -137,6 +164,7 @@ function processEngine(argv: string[], timeout: number, cwd?: string): Engine {
   let worker: ReturnType<typeof start> | undefined;
   return {
     async choose(fen, turn, legal, ply, error) {
+      if (strict && worker && (worker.child.exitCode !== null || worker.child.signalCode !== null)) throw Error('worker exited');
       if (!worker || worker.child.exitCode !== null || worker.child.signalCode !== null) worker = start();
       const current = worker;
       const { stdin, stdout } = current.child;
@@ -162,7 +190,8 @@ function processEngine(argv: string[], timeout: number, cwd?: string): Engine {
           while ((i = buf.indexOf("\n")) >= 0) {
             const line = buf.slice(0, i); buf = buf.slice(i + 1);
             let msg;
-            try { msg = JSON.parse(line); } catch { continue; }
+            try { msg = JSON.parse(line); } catch { if (strict) return fail(Error('malformed reply')); continue; }
+            if (strict && (msg?.type !== 'move' || buf.trim())) return fail(Error('expected one move reply'));
             if (msg?.type === "error") return fail(new Error(String(msg.error)));
             if (msg?.type === "move" && settle()) return resolve(msg);
           }
@@ -184,7 +213,6 @@ for (const d of readdirSync(join(ROOT, "engines"), { withFileTypes: true }))
   if (d.isDirectory() && existsSync(join(ROOT, "engines", d.name, "engine.py"))) BUILTIN.add(d.name);
 
 // ---- SAN cache ----
-const SAN_CACHE = new Map<string, string[]>();
 function sanList(g: Game): string[] {
   const key = g.fen + "|" + g.turn + "|" + g.castling + "|" + g.ep;
   const hit = SAN_CACHE.get(key);
@@ -195,8 +223,6 @@ function sanList(g: Game): string[] {
   SAN_CACHE.set(key, out);
   return out;
 }
-
-const resetsClock = (san: string) => san[0] === san[0].toLowerCase() || san.includes("x") || san.includes("=");
 
 // Restored games and fresh battles share one FIFO. Queued games stay active
 // on disk and acquire no engine processes or move timers until a slot opens.
@@ -290,6 +316,62 @@ function gameScore(g: Game) {
   return score(g.history.at(-1)?.cp ?? evaluate(g.board));
 }
 
+function currentElo() {
+  const dir = dirname(STATE), glicko = usesGlicko(STATE);
+  let m: any = null;
+  try { m = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8")); } catch {}
+  const registry = loadRegistry(dir);
+  const manifestEngines: string[] = Array.isArray(m?.engines) ? m.engines : [];
+  const allowed = new Set(manifestEngines.filter(name => engineStatus(registry, name) === "active"));
+  const signature = Object.entries(registry.engines).sort(([a], [b]) => a.localeCompare(b))
+    .map(([name, record]) => `${name}:${record.status}:${record.updated_at}`).join("|");
+  const cacheKey = `${glicko}|${manifestEngines.join("\u0000")}|${signature}`;
+  if (!eloCache || eloCacheKey !== cacheKey) {
+    const eligible = m
+      ? Object.fromEntries(Object.entries(GAMES).filter(([, g]) =>
+          allowed.has(g.players?.white) && allowed.has(g.players?.black)))
+      : GAMES;
+    eloCache = glicko
+      ? computeGlicko(Object.values(eligible), m ? season4RatingPeriods(m, eligible) : {})
+      : computeElo(Object.values(eligible));
+    eloCacheKey = cacheKey;
+  }
+  const base = eloCache;
+  if (!m) return base;
+  const ratings = [...base.ratings] as Array<Record<string, any>>;
+  const inactive: Array<Record<string, any>> = [];
+  const seen = new Set(ratings.map(r => r.engine));
+  for (const name of manifestEngines) {
+    const record = registry.engines[name];
+    if (record && record.status !== "active") {
+      const snap = (record.last_rating ?? {}) as RatingSnapshot;
+      inactive.push({
+        engine: name, status: record.status, reason: record.reason ?? "",
+        updated_at: record.updated_at, rating: typeof snap.rating === "number" ? snap.rating : 1500,
+        ...(glicko
+          ? { rd: snap.rd ?? 350, rating_95: snap.rating_95 ?? [814, 2186], volatility: snap.volatility ?? 0.06 }
+          : { elo_95: snap.elo_95 ?? [1500, 1500] }),
+        games: snap.games ?? 0, wins: snap.wins ?? 0, draws: snap.draws ?? 0, losses: snap.losses ?? 0,
+        score_pct: snap.score_pct ?? 0, points: snap.points ?? 0, match_points: snap.match_points ?? 0,
+        ...(snap.unplayed ? { unplayed: true } : {}),
+        last_rating: record.last_rating ?? null,
+      });
+      continue;
+    }
+    if (allowed.has(name) && !seen.has(name)) {
+      seen.add(name);
+      ratings.push(glicko ? {
+        engine: name, rating: 1500, rd: 350, rating_95: [814, 2186], volatility: 0.06,
+        games: 0, wins: 0, draws: 0, losses: 0, score_pct: 0, points: 0, match_points: 0, unplayed: true,
+      } : {
+        engine: name, rating: 1500, games: 0, wins: 0, draws: 0, losses: 0,
+        score_pct: 0, points: 0, match_points: 0, elo_95: [1500, 1500], unplayed: true,
+      });
+    }
+  }
+  return { ...base, ratings, inactive };
+}
+
 function gameSummary(id: string) {
   const g = GAMES[id];
   return { id, status: g.status, end_reason: g.end_reason, moves: g.plies, winner: g.winner,
@@ -335,9 +417,8 @@ function watchFeed(since: string | null) {
 }
 
 const WATCH_HTML = readFileSync(join(ROOT, "watch.html"), "utf8");
-const event = basename(dirname(STATE));
 const tournamentLabel = sessions(STATE)[0].label;
-const LEADERBOARD_HTML = readFileSync(join(ROOT, "leaderboard.html"), "utf8").replaceAll("{{TOURNAMENT}}", tournamentLabel);
+
 const SPEC = readFileSync(join(ROOT, "openapi", "openapi.json"), "utf8");
 const DOCS_HTML = `<!doctype html><html><head><meta charset="utf-8"><title>Chess API</title>
 <link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5/swagger-ui.css"></head>
@@ -412,7 +493,9 @@ const server = createServer((req, res) => {
       const perEngine: Record<string, number> = {};
       try {
         const m = JSON.parse(readFileSync(join(dirname(STATE), "manifest.json"), "utf8"));
+        const registry = loadRegistry(dirname(STATE));
         for (const t of Object.values(m.tasks) as { quota: number; gids: string[]; white: string; black: string }[]) {
+          if (engineStatus(registry, t.white) !== "active" || engineStatus(registry, t.black) !== "active") continue;
           const done = t.gids.filter(id => {
             const g = GAMES[id];
             return !!g?.end_reason && g.end_reason !== "engine error" &&
@@ -461,7 +544,8 @@ const server = createServer((req, res) => {
     }
     if (req.method === "GET" && u === "/leaderboard") {
       res.writeHead(200, { "Content-Type": "text/html", "Cache-Control": "no-store" });
-      return res.end(LEADERBOARD_HTML);
+      // Read per request so leaderboard.html edits apply without restarting the tournament.
+      return res.end(readFileSync(join(ROOT, "leaderboard.html"), "utf8").replaceAll("{{TOURNAMENT}}", tournamentLabel));
     }
     if (req.method === "GET" && u === "/openapi.json") return send(200, JSON.parse(SPEC));
     if (req.method === "GET" && u === "/docs") {
@@ -471,24 +555,47 @@ const server = createServer((req, res) => {
       return send(200, sessions(STATE).map(({ id, label }) => ({ id, label })));
     if (req.method === "GET" && u === "/elo") {
       const id = new URLSearchParams(query).get("session") ?? "current";
-      if (id === "current") {
-        const base = eloCache ??= computeElo(Object.values(GAMES));
-        // Show entered-but-unplayed engines at base rating so entry is visible.
-        try {
-          const m = JSON.parse(readFileSync(join(dirname(STATE), "manifest.json"), "utf8"));
-          const seen = new Set(base.ratings.map((r: { engine: string }) => r.engine));
-          const extra = (m.engines ?? []).filter((e: string) => !seen.has(e)).map((e: string) => ({
-            engine: e, rating: 1500, games: 0, wins: 0, draws: 0, losses: 0,
-            score_pct: 0, points: 0, match_points: 0, elo_95: [1500, 1500], unplayed: true }));
-          return send(200, { ...base, ratings: [...base.ratings, ...extra] });
-        } catch { return send(200, base); }
-      }
+      if (id === "current") return send(200, currentElo());
       const archive = sessions(STATE).find(s => s.id === id);
       if (!archive) return send(404, { error: { code: "not_found", message: "unknown session" } });
       return send(200, await archivedRatings(archive.file));
     }
-    if (req.method === "GET" && u === "/engines")
-      return send(200, { engines: [...BUILTIN, ...Object.keys(EXTERNAL)].sort() });
+    if (req.method === "GET" && u === "/engines") {
+      const registry = loadRegistry(dirname(STATE));
+      const field: string[] = gate ? gate.qualifiedField() : [...BUILTIN, ...Object.keys(EXTERNAL)].sort();
+      return send(200, { engines: field.filter(name => engineStatus(registry, name) === "active") });
+    }
+    const statusMatch = u.match(/^\/engines\/([^/]+)\/status$/);
+    if (req.method === "POST" && statusMatch) {
+      let name: string;
+      try { name = decodeURIComponent(statusMatch[1]); } catch {
+        return send(400, { error: { code: "bad_request", message: "invalid engine name" } });
+      }
+      const b: any = await body();
+      if (!b || typeof b !== "object" || Array.isArray(b) ||
+          !["active", "retired", "rejected"].includes(b.status) ||
+          (b.reason != null && (typeof b.reason !== "string" || b.reason.length > 500)))
+        return send(400, { error: { code: "bad_request", message: "status must be active, retired, or rejected; reason must be up to 500 characters" } });
+      const dir = dirname(STATE);
+      let m: any;
+      try { m = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8")); } catch {
+        return send(409, { error: { code: "no_manifest", message: "no tournament manifest for this store" } });
+      }
+      if (!Array.isArray(m.engines) || !m.engines.includes(name))
+        return send(404, { error: { code: "not_found", message: "unknown engine in this tournament" } });
+      const registry = loadRegistry(dir);
+      const previous = engineStatus(registry, name);
+      if (previous === b.status) return send(200, { engine: name, previous_status: previous, ...(registry.engines[name] ?? { status: previous }) });
+      const snapshot = b.status === "active" ? undefined
+        : (currentElo() as { ratings: Array<Record<string, any>> }).ratings.find(r => r.engine === name) ?? null;
+      const record = setEngineStatus(dir, name, b.status, {
+        ...(typeof b.reason === "string" ? { reason: b.reason.trim() } : {}),
+        ...(snapshot ? { snapshot } : {}),
+        ...fingerprintsFor(dir, name),
+      });
+      eloCache = undefined;
+      return send(200, { engine: name, previous_status: previous, ...record });
+    }
     if (req.method === "GET" && u === "/games")
       return send(200, Object.keys(GAMES).map(new URLSearchParams(query).get("summary") === "1" ? gameSummary : gameView));
     const fail = (status: number, code: string, message: string) => send(status, { error: { code, message } });
@@ -547,9 +654,12 @@ const server = createServer((req, res) => {
     }
     if (req.method === "POST" && u === "/battles") {
       const b: any = await body();
-      const known = new Set([...BUILTIN, ...Object.keys(EXTERNAL)]);
+      const known = new Set(gate ? gate.entryNames() : [...BUILTIN, ...Object.keys(EXTERNAL)]);
       if (!known.has(b?.white) || !known.has(b?.black))
         return send(400, { error: { code: "bad_request", message: "unknown engine" } });
+      const registry = loadRegistry(dirname(STATE));
+      if (engineStatus(registry, b.white) !== "active" || engineStatus(registry, b.black) !== "active")
+        return send(409, { error: { code: "engine_inactive", message: "engine is not active" } });
       const n = b.games ?? 1;
       if (!Number.isInteger(n) || n < 1 || n > 8) return send(400, { error: { code: "bad_request", message: "games must be 1-8" } });
       if (b.event !== undefined && (b.event !== event || basename(STATE) !== "games.json"))
@@ -574,6 +684,8 @@ const server = createServer((req, res) => {
         if (!matches) { console.error("MATCH_CONFLICT", key, ids.filter(i => GAMES[i]), n, b.white, b.black); return send(409, { error: { code: "match_conflict", message: "match_id already used with a different or incomplete batch" } }); }
         return send(200, { games: ids });
       }
+      if (gate && (b.white === b.black || ![b.white,b.black].every(name => gate.qualifiedEntry(name))))
+        return send(403, { error: { code: 'qualification_required', message: 'Two distinct qualified builds required' } });
       const template = initialGame(null, b.white, b.black);
       try {
         for (const san of opening) {
@@ -616,7 +728,11 @@ const server = createServer((req, res) => {
 // resume interrupted engine games
 for (const gid of activeIds) {
   const g = GAMES[gid];
-  if (!g.manual && g.players?.white && g.players.black) queued.add(gid);
+  if (!g.manual && g.players?.white && g.players.black) {
+    if (gate && ![g.players.white, g.players.black].every(name => gate.qualifiedEntry(name)))
+      throw Error(`Cannot resume ${gid}: qualification required`);
+    queued.add(gid);
+  }
 }
 server.listen(PORT, () => {
   console.log(`TS chess API on :${PORT} (${gameIds.length} games restored, ${queued.size} to resume, limit ${MAX_GAMES})`);

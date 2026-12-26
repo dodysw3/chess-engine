@@ -5,9 +5,10 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
-import { EVENTS, OPENINGS, advance, newEvent, now, official, samePlayers, standings, valid,
+import { EVENTS, OPENINGS, advance, extendSeason4, newEvent, now, official, samePlayers, standings, valid,
   type Games, type Manifest, type Task } from "./formats.ts";
 import { writerLock } from "./lock.ts";
+import { engineStatus, initRegistry, loadRegistry, type Registry } from "./registry.ts";
 
 const BASE = process.env.CHESS_BASE || "http://127.0.0.1:8080";
 const records = join(import.meta.dirname, "../records");
@@ -15,6 +16,9 @@ const MAX_RETRIES = 2;
 const terminal = (g: Games[string]) => g.end_reason != null && g.status !== "active" && g.status !== "check";
 const read = (path: string) => JSON.parse(readFileSync(path, "utf8"));
 const gamesAt = (path: string): Games => read(path).games;
+function activeField(m: Manifest, registry: Registry) {
+  return new Set((m.engines ?? []).filter(name => engineStatus(registry, name) === "active"));
+}
 function qualifiers() {
   const dir = join(records, "season-3");
   const m: Manifest = read(join(dir, "manifest.json")), games = gamesAt(join(dir, "games.json"));
@@ -81,9 +85,12 @@ async function postBattles(t: Task, games: number, match_id: string): Promise<st
   return res.games;
 }
 
-export async function step(m: Manifest, games: Games, submit: typeof postBattles, checkpoint: () => void, capacity = 8) {
+export async function step(m: Manifest, games: Games, submit: typeof postBattles, checkpoint: () => void,
+  capacity = 8, active?: ReadonlySet<string>) {
+  const allowed = (name: string) => !active || active.has(name);
   const pending: { key: string; t: Task; n: number; attempt: number }[] = [];
   for (const [id, t] of Object.entries(m.tasks)) {
+    if (!allowed(t.white) || !allowed(t.black)) continue;
     if (t.status === "done" || t.status === "failed") continue;
     const previous = t.submission, missing = t.gids.filter(i => !games[i]);
     if (missing.length) {
@@ -99,8 +106,8 @@ export async function step(m: Manifest, games: Games, submit: typeof postBattles
       }
       continue;
     }
-    const active = t.gids.filter(i => !terminal(games[i])).length;
-    if (active) { capacity -= active; continue; }
+    const inFlight = t.gids.filter(i => !terminal(games[i])).length;
+    if (inFlight) { capacity -= inFlight; continue; }
     const n = t.quota - t.gids.filter(i => valid(games[i])).length;
     let attempt = t.retries + Number(t.gids.length > 0 && !t.replace_unplayed);
     // Skip batch indices whose game slots already exist, so a partial
@@ -139,11 +146,13 @@ export async function step(m: Manifest, games: Games, submit: typeof postBattles
     checkpoint();
     console.log(`submitted ${key} (+${n})`);
   }
-  return Object.values(m.tasks).every(t => t.status === "done" || t.status === "failed") && !advance(m, games);
+  const activeTasks = Object.values(m.tasks).filter(t => allowed(t.white) && allowed(t.black));
+  return activeTasks.every(t => t.status === "done" || t.status === "failed") && !advance(m, games, active);
 }
 
-export function statusLine(m: Manifest, games: Games) {
-  const tasks = Object.values(m.tasks), ids = tasks.flatMap(t => t.gids);
+export function statusLine(m: Manifest, games: Games, active?: ReadonlySet<string>) {
+  const allowed = (name: string) => !active || active.has(name);
+  const tasks = Object.values(m.tasks).filter(t => allowed(t.white) && allowed(t.black)), ids = tasks.flatMap(t => t.gids);
   const count = (status: string) => tasks.filter(t => t.status === status).length;
   return `blocks ${count("done")}/${tasks.length} done, ${count("failed")} failed | ` +
     `valid games ${ids.filter(i => valid(games[i])).length}/${tasks.reduce((n, t) => n + t.quota, 0)} | ` +
@@ -153,7 +162,7 @@ export function statusLine(m: Manifest, games: Games) {
 async function main() {
   const { values: args } = parseArgs({ options: {
     event: { type: "string", default: "season-2" }, rounds: { type: "string" }, samples: { type: "string", default: "500" },
-    status: { type: "boolean" }, plan: { type: "boolean" }, report: { type: "boolean" }, reconcile: { type: "string" },
+    follow: { type: 'boolean' }, status: { type: "boolean" }, plan: { type: "boolean" }, report: { type: "boolean" }, reconcile: { type: "string" },
     commit: { type: "boolean" }, preview: { type: "string" }, help: { type: "boolean" },
   }});
   if (args.help) {
@@ -171,25 +180,39 @@ async function main() {
   if (args.reconcile && (event !== "season-2" || !existsSync(path) || !existsSync(state)))
     throw Error("Reconciliation requires an existing Season 2 manifest and games");
   const readOnly = args.status || args.plan || args.report || (args.reconcile && !args.commit);
+  if (args.follow && (event !== 'season-4' || readOnly)) throw Error('--follow requires a live season-4 runner');
   const release = readOnly ? null : writerLock(join(dir, "manifest.lock"));
   try {
-    const m: Manifest = existsSync(path) ? read(path) : newEvent(event, event === "season-3-finals" ? qualifiers() : undefined, rounds);
+    const existing = existsSync(path);
+    const gate = event === 'season-4' && (!existing || !readOnly) ? await import('./qualification.ts') : null;
+    const field = gate?.qualifiedField();
+    const m: Manifest = existing ? read(path) : newEvent(event, event === "season-3-finals" ? qualifiers() : field, rounds);
+    let games = existsSync(state) ? gamesAt(state) : {};
+    if (field) {
+      const entrants = new Set(m.engines);
+      for (const t of Object.values(m.tasks)) { entrants.add(t.white); entrants.add(t.black); }
+      const missing = [...entrants].filter(name => !field.includes(name));
+      if (missing.length) throw Error('Qualification required: ' + missing.join(', '));
+      extendSeason4(m, field, games);
+    }
     if ((m.event ?? "season-2") !== event || (rounds !== undefined && rounds !== m.rounds))
       throw Error("Event configuration does not match existing manifest");
     const checkpoint = () => {
       writeFileSync(path + ".tmp", JSON.stringify(m, null, 1));
       renameSync(path + ".tmp", path);
     };
-    let games = existsSync(state) ? gamesAt(state) : {};
+    const initialActive = activeField(m, loadRegistry(dir));
     if (args.report) {
-      console.log(JSON.stringify({ status: statusLine(m, games), ratings: standings(m, games, samples) }, null, 2));
+      console.log(JSON.stringify({ status: statusLine(m, games, initialActive), ratings: standings(m, games, samples, initialActive) }, null, 2));
       return 0;
     }
     if (args.status || args.plan) {
-      console.log(statusLine(m, games));
+      console.log(statusLine(m, games, initialActive));
       if (args.plan) {
         const counts: Record<string, number> = {};
-        for (const { opening = "standard" } of Object.values(m.tasks)) counts[opening] = (counts[opening] ?? 0) + 1;
+        for (const { white, black, opening = "standard" } of Object.values(m.tasks))
+          if (initialActive.has(white) && initialActive.has(black))
+            counts[opening] = (counts[opening] ?? 0) + 1;
         console.log("openings:", counts);
       }
       return 0;
@@ -208,17 +231,36 @@ async function main() {
     official(m, games);
     checkpoint();
     while (true) {
+      let registry = loadRegistry(dir);
+      if (!readOnly && (m.engines ?? []).some(name => !registry.engines[name])) {
+        initRegistry(dir, m.engines);
+        registry = loadRegistry(dir);
+      }
+      let active = activeField(m, registry);
+      if (args.follow && gate) {
+        const entryNames = gate.entryNames();
+        const candidates = new Set([...(m.engines ?? []), ...entryNames]);
+        active = new Set([...candidates].filter(name => engineStatus(registry, name) === "active"));
+        if (entryNames.some(name => active.has(name) && !m.engines?.includes(name)) &&
+            extendSeason4(m, gate.qualifiedField(), games, active)) checkpoint();
+        const tasks = Object.values(m.tasks).filter(t => active.has(t.white) && active.has(t.black));
+        if (tasks.every(t => t.status === 'done' || t.status === 'failed')) {
+          if (advance(m, games, active)) checkpoint();
+          else { await delay(1500); continue; }
+        }
+      }
       let finished = false;
-      try { finished = await step(m, games, postBattles, checkpoint); }
+      try { finished = await step(m, games, postBattles, checkpoint, 8, active); }
       catch (err) {
         if (!(err instanceof TransportError)) throw err;
         console.warn(`Transport failure, retrying same key: ${err}`);
       }
-      console.log(statusLine(m, games));
+      console.log(statusLine(m, games, active));
       if (finished) {
         official(m, games);
         checkpoint();
-        return Number(Object.values(m.tasks).some(t => t.status === "failed"));
+        if (args.follow) continue;
+        return Number(Object.values(m.tasks).some(t => active.has(t.white) && active.has(t.black) && t.status === "failed"));
       }
       await delay(4000);
       games = existsSync(state) ? gamesAt(state) : {};

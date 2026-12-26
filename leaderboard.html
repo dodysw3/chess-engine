@@ -2,7 +2,8 @@
 <html>
 <head>
 <meta charset="utf-8">
-<title>Engine ELO Leaderboard · {{TOURNAMENT}}</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Engine Rating Leaderboard · {{TOURNAMENT}}</title>
 <style>
   :root { color-scheme: dark; }
   body { font-family: system-ui, sans-serif; background: #14161a; color: #e8e6e3;
@@ -12,18 +13,45 @@
   .sub { color: #9a958c; font-size: .85rem; margin-bottom: 1.25rem; }
   .sub a { color: #7fb2e5; text-decoration: none; }
   select { margin: .75rem 0; font: inherit; border-radius: .3rem; padding: .3rem; max-width: 100%; }
-  table { border-collapse: collapse; width: 100%; max-width: 760px; }
+  #filters { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: end; margin: .25rem 0 1rem; }
+  #filters label { display: flex; flex-direction: column; gap: .2rem; font-size: .8rem;
+                   color: #9a958c; text-transform: uppercase; letter-spacing: .05em; }
+  #filters select { margin: 0; }
+  #filters button { font: inherit; border-radius: .3rem; padding: .3rem .7rem; cursor: pointer;
+                    background: #23262d; color: #e8e6e3; border: 1px solid #3a3e47; }
+  #f-count { color: #9a958c; font-size: .85rem; padding-bottom: .35rem; }
+  #leaderboard-wrap { max-width: 940px; overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; max-width: 940px; }
   th, td { padding: .5rem .75rem; text-align: right; border-bottom: 1px solid #2a2d33; }
   th { color: #9a958c; font-weight: 600; font-size: .8rem; text-transform: uppercase;
        letter-spacing: .05em; }
   th:first-child, td:first-child { text-align: center; width: 3rem; }
   th:nth-child(2), td:nth-child(2) { text-align: left; }
+  .engine-meta { display: flex; align-items: center; gap: .45rem; flex-wrap: wrap; }
+  .status-badge { font-size: .65rem; text-transform: uppercase; letter-spacing: .05em;
+                  padding: .08rem .35rem; border-radius: 999px; background: #2a2d33;
+                  color: #b8b3a8; border: 1px solid #3a3e47; }
+  .status-btn { font: inherit; font-size: .72rem; padding: .12rem .45rem; cursor: pointer;
+                border-radius: .3rem; background: #23262d; color: #e8e6e3;
+                border: 1px solid #4a4f5a; white-space: nowrap; }
+  .status-btn:hover { border-color: #7fb2e5; color: #fff; }
+  .status-btn:focus-visible, #filters select:focus-visible, #filters button:focus-visible {
+    outline: 2px solid #7fb2e5; outline-offset: 2px; }
+  .status-btn.retire { color: #ffc2c2; border-color: #6b4141; }
+  .status-btn.activate { color: #9fe6ba; border-color: #34624a; }
+  .status-btn:disabled { opacity: .55; cursor: wait; }
+  tr.inactive { color: #aaa59c; }
+  tr.inactive td.rating { color: #c8c4bb; }
+  #status-message { color: #9a958c; font-size: .85rem; margin: -0.5rem 0 .75rem; min-height: 1.2em; }
+  #filters select:disabled { opacity: .55; cursor: not-allowed; }
+  th[data-sort] { cursor: pointer; user-select: none; }
+  th[data-sort]:hover { color: #e8e6e3; }
   .medal { display: inline-block; width: .8rem; height: .8rem; border-radius: 50%;
            border: 2px solid rgba(255,255,255,.55); box-shadow: 0 0 0 1px rgba(0,0,0,.4); }
   .medal.g { background: radial-gradient(circle at 35% 30%, #fff3b0, #ffd76a 45%, #b8860b); }
   .medal.s { background: radial-gradient(circle at 35% 30%, #ffffff, #cfd4da 45%, #8a9099); }
   .medal.b { background: radial-gradient(circle at 35% 30%, #f5c08a, #d9a066 45%, #8c5a2b); }
-  td.rating { font-weight: 700; }
+  td.rating { font-weight: 700; white-space: nowrap; }
   tbody tr { transition: transform .6s cubic-bezier(.2,.8,.2,1); }
   .delta { display: inline-block; margin-left: .4rem; font-size: .75rem; font-weight: 700;
            border-radius: .3rem; padding: 0 .3rem; transition: opacity 1s; }
@@ -36,18 +64,43 @@
   #detail table { font-size: .85rem; }
   #detail td, #detail th { padding: .3rem .5rem; }
   .res-W { color: #7ee29a; } .res-D { color: #cfd4da; } .res-L { color: #ff8f8f; }
+  @media (max-width: 640px) {
+    body { padding: 1rem; }
+    #leaderboard-wrap table { min-width: 760px; }
+    #detail { max-width: 100%; }
+  }
 </style>
 </head>
 <body>
-<h1>Engine ELO Leaderboard <span id="tournament">· {{TOURNAMENT}}</span></h1>
+<h1>Engine Rating Leaderboard <span id="tournament">· {{TOURNAMENT}}</span></h1>
 <label>Session <select id="session"></select></label>
-<div class="sub">Ratings from completed games in this store (K=32, base 1500). <span id="refresh"></span>
+<div class="sub"><span id="rating-note">Ratings from completed games in this store (ELO, K=32, base 1500).</span> <span id="refresh"></span>
 &nbsp;·&nbsp; <a href="/watch">watch</a> &nbsp;·&nbsp; <a href="/docs">API docs</a></div>
+<div id="filters">
+  <label>Status <select id="f-status">
+    <option value="active">Active</option>
+    <option value="inactive">Non-active</option>
+    <option value="all">All</option>
+  </select></label>
+  <label>Model <select id="f-model"><option value="">All models</option></select></label>
+  <label>Quant <select id="f-quant"><option value="">All quants</option></select></label>
+  <label>Effort <select id="f-effort"><option value="">All efforts</option></select></label>
+  <label>Language <select id="f-lang"><option value="">All languages</option></select></label>
+  <label>Sort <select id="f-sort">
+    <option value="rating-desc">Rating ↓</option>
+    <option value="rating-asc">Rating ↑</option>
+    <option value="score-desc">Score % ↓</option>
+    <option value="score-asc">Score % ↑</option>
+  </select></label>
+  <button id="f-clear" type="button">Clear filters</button>
+  <span id="f-count"></span>
+</div>
+<div id="status-message" role="status" aria-live="polite"></div>
 <div id="layout">
-  <div>
+  <div id="leaderboard-wrap">
     <table>
-      <thead><tr><th>#</th><th>Engine</th><th>Rating</th><th>Games</th>
-      <th>W</th><th>D</th><th>L</th><th>Score%</th><th>Left</th></tr></thead>
+      <thead><tr><th>#</th><th>Engine</th><th data-sort="rating" title="Sort by rating (Season 4: Glicko-2 rating ± RD)">Rating</th><th>Games</th>
+      <th>W</th><th>D</th><th>L</th><th data-sort="score" title="Sort by score %">Score%</th><th>Left</th></tr></thead>
       <tbody id="rows"></tbody>
     </table>
     <div class="skipped" id="skipped"></div>
@@ -57,73 +110,306 @@
 <script>
 const picker = document.getElementById("session");
 const notice = document.getElementById("skipped");
+const statusMessage = document.getElementById("status-message");
 let request = 0;
 let prevRanks = new Map();   // engine -> 0-based rank from the previous render
-let prevSession = null;
+let prevSignature = null;    // session + filters + sort of the previous render
+let activeRatings = [];      // active engines from the last /elo payload
+let inactiveRatings = [];    // non-active engines with their last rating snapshot
+let allRatings = [];         // rows in the selected status pool, in server order
+let lastSkipped = 0;
+
+// Engine names encode their origin, e.g.
+//   glimmer-1.5-ub-iq4_xs-xhigh-ts            -> model glimmer-1.5, quant ub-iq4_xs, effort xhigh, lang ts
+//   nemochonk-nano-95b-a7b-compact-high-blood -> model nemochonk-nano, quant 95b-a7b-compact, effort high, lang blood
+//   claude-opus-5.6-low-rust                   -> model claude-opus-5.6, no quant, effort low, lang rust
+// Parse from the right: language, optional -vN revision, effort, then quant is
+// everything from the first quant-looking token to the effort; the rest is the model.
+const LANGS = new Set(["ts", "js", "py", "c", "cpp", "cs", "go", "java", "rust", "blood", "mbt"]);
+const EFFORTS = ["low", "med", "medium", "high", "xhigh", "max", "minimal"];
+const EFFORT_SET = new Set(EFFORTS);
+const isQuantStart = t => /^ub\d*$/.test(t) || /^iq\d/i.test(t) || /^q\d/i.test(t) ||
+  /^ud[_-]/i.test(t) || t === "gsq" || t === "ud" || /^\d+b$/i.test(t) || /^a\d+b$/i.test(t);
+function parseEngineName(name) {
+  const parts = name.split("-");
+  let lang = null, effort = null;
+  if (LANGS.has(parts[parts.length - 1])) lang = parts.pop();
+  if (/^v\d+$/.test(parts[parts.length - 1] ?? "")) parts.pop();
+  if (EFFORT_SET.has(parts[parts.length - 1])) effort = parts.pop();
+  let quant = null, modelParts = parts;
+  const qi = parts.findIndex(isQuantStart);
+  if (qi >= 0) { quant = parts.slice(qi).join("-"); modelParts = parts.slice(0, qi); }
+  return { model: modelParts.join("-") || null, quant, effort, lang };
+}
+const parsedCache = new Map();
+const parse = name => {
+  if (!parsedCache.has(name)) parsedCache.set(name, parseEngineName(name));
+  return parsedCache.get(name);
+};
+
+const initParams = new URL(location.href).searchParams;
+const SORTS = new Set(["rating-desc", "rating-asc", "score-desc", "score-asc"]);
+const STATUSES = new Set(["active", "inactive", "all"]);
+const filters = {
+  status: STATUSES.has(initParams.get("status")) ? initParams.get("status") : "active",
+  model: initParams.get("model") || "",
+  quant: initParams.get("quant") || "",
+  effort: initParams.get("effort") || "",
+  lang: initParams.get("lang") || "",
+  sort: SORTS.has(initParams.get("sort")) ? initParams.get("sort") : "rating-desc",
+};
+const isCurrentSession = () => picker.value === "current";
+function statusPool() {
+  const active = activeRatings, inactive = inactiveRatings;
+  if (!isCurrentSession()) return active;
+  if (filters.status === "inactive") return inactive;
+  if (filters.status === "all") return [...active, ...inactive];
+  return active;
+}
+const matchDim = (value, sel) => !sel || (sel === "__none__" ? value == null : value === sel);
+function visibleRatings() {
+  const filtered = allRatings.filter(x => {
+    const p = parse(x.engine);
+    return matchDim(p.model, filters.model) && matchDim(p.quant, filters.quant) &&
+      matchDim(p.effort, filters.effort) && matchDim(p.lang, filters.lang);
+  });
+  const [key, dir] = filters.sort.split("-");
+  const sign = dir === "asc" ? 1 : -1;
+  const primary = x => key === "rating" ? x.rating : (x.score_pct ?? -Infinity);
+  const secondary = x => key === "rating" ? (x.score_pct ?? -Infinity) : x.rating;
+  return filtered.toSorted((a, b) =>
+    (primary(a) - primary(b)) * sign || secondary(b) - secondary(a) || a.engine.localeCompare(b.engine));
+}
+function fillSelect(id, key, values, allLabel, nonePresent) {
+  const sel = document.getElementById(id);
+  sel.replaceChildren(new Option(allLabel, ""));
+  if (nonePresent) sel.add(new Option("None", "__none__"));
+  for (const v of values) sel.add(new Option(v, v));
+  filters[key] = [...sel.options].some(o => o.value === filters[key]) ? filters[key] : "";
+  sel.value = filters[key];
+}
+function rebuildFilterOptions() {
+  const dims = { model: new Set(), quant: new Set(), effort: new Set(), lang: new Set() };
+  const hasNone = { model: false, quant: false, effort: false, lang: false };
+  for (const x of allRatings) {
+    const p = parse(x.engine);
+    for (const k of Object.keys(dims)) {
+      if (p[k] == null) hasNone[k] = true; else dims[k].add(p[k]);
+    }
+  }
+  fillSelect("f-model", "model", [...dims.model].sort(), "All models", hasNone.model);
+  fillSelect("f-quant", "quant", [...dims.quant].sort(), "All quants", hasNone.quant);
+  fillSelect("f-effort", "effort",
+    [...EFFORTS.filter(e => dims.effort.has(e)), ...[...dims.effort].filter(e => !EFFORT_SET.has(e)).sort()],
+    "All efforts", hasNone.effort);
+  fillSelect("f-lang", "lang", [...dims.lang].sort(), "All languages", hasNone.lang);
+  document.getElementById("f-sort").value = filters.sort;
+  updateSortHeaders();
+}
+function syncFilterUrl() {
+  const url = new URL(location.href);
+  if (filters.status !== "active") url.searchParams.set("status", filters.status);
+  else url.searchParams.delete("status");
+  for (const k of ["model", "quant", "effort", "lang"])
+    if (filters[k]) url.searchParams.set(k, filters[k]); else url.searchParams.delete(k);
+  if (filters.sort !== "rating-desc") url.searchParams.set("sort", filters.sort);
+  else url.searchParams.delete("sort");
+  history.replaceState(null, "", url);
+}
+function updateSortHeaders() {
+  const [key, dir] = filters.sort.split("-");
+  for (const th of document.querySelectorAll("th[data-sort]")) {
+    const base = th.dataset.sort === "rating" ? "Rating" : "Score%";
+    th.textContent = th.dataset.sort === key ? `${base} ${dir === "desc" ? "↓" : "↑"}` : base;
+    if (th.dataset.sort === key) th.setAttribute("aria-sort", dir === "desc" ? "descending" : "ascending");
+    else th.removeAttribute("aria-sort");
+  }
+}
+function render() {
+  const visible = visibleRatings();
+  const signature = [picker.value, filters.status, filters.model, filters.quant, filters.effort, filters.lang, filters.sort].join("|");
+  const sameView = signature === prevSignature;
+  prevSignature = signature;
+  const tbody = document.getElementById("rows");
+  // FLIP: remember where rows were, re-render, then slide them to new spots.
+  const oldTop = new Map();
+  for (const tr of tbody.children) oldTop.set(tr.dataset.engine, tr.getBoundingClientRect().top);
+  const isTopView = filters.status === "active" && !filters.model && !filters.quant && !filters.effort && !filters.lang && filters.sort === "rating-desc";
+  const newRanks = new Map();
+  let activeRank = 0;
+  tbody.replaceChildren(...visible.map((x, i) => {
+    const ranked = x.status === "active";
+    const rank = ranked ? ++activeRank : "—";
+    newRanks.set(x.engine, ranked ? rank - 1 : i);
+    const row = document.createElement("tr");
+    row.dataset.engine = x.engine;
+    row.dataset.status = x.status;
+    row.classList.toggle("inactive", !ranked);
+    const ratingText = x.rd == null ? x.rating : `${x.rating} ± ${x.rd}`;
+    for (const value of [rank, "", ratingText, x.games, x.wins, x.draws, x.losses, x.score_pct?.toFixed(1) ?? "-", ""])
+      row.insertCell().textContent = value;
+    const meta = document.createElement("div");
+    meta.className = "engine-meta";
+    const name = document.createElement("span");
+    name.textContent = x.engine;
+    meta.append(name);
+    if (isCurrentSession()) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "status-btn " + (ranked ? "retire" : "activate");
+      btn.textContent = ranked ? "Retire" : "Activate";
+      btn.title = ranked
+        ? "Retire this engine from active ratings and scheduling"
+        : "Return this engine to active ratings and scheduling";
+      btn.setAttribute("aria-label", `${ranked ? "Retire" : "Activate"} ${x.engine}`);
+      btn.dataset.testid = `status-${x.engine}`;
+      btn.onclick = async event => {
+        event.stopPropagation();
+        await updateEngineStatus(x.engine, ranked ? "retired" : "active", btn);
+      };
+      meta.append(btn);
+    }
+    if (!ranked) {
+      const badge = document.createElement("span");
+      badge.className = "status-badge";
+      badge.textContent = x.status;
+      meta.append(badge);
+    }
+    row.cells[1].append(meta);
+    row.cells[2].title = x.rating_95
+      ? `Glicko-2 rating ${x.rating}, RD ${x.rd}; 95% interval ${x.rating_95[0]}–${x.rating_95[1]}`
+      : `ELO rating ${x.rating}`;
+    if (isTopView && ranked && activeRank <= 3) {
+      const m = document.createElement("span");
+      m.className = "medal " + "gsb"[activeRank - 1];
+      row.cells[0].append(m);
+    }
+    row.cells[2].className = "rating";
+    row.style.cursor = "pointer";
+    row.onclick = () => showGames(x.engine);
+    const delta = sameView && ranked ? (prevRanks.get(x.engine) ?? rank - 1) - (rank - 1) : 0;
+    if (delta) {
+      const b = document.createElement("span");
+      b.className = "delta " + (delta > 0 ? "up" : "down");
+      b.textContent = (delta > 0 ? "+" : "") + delta;
+      row.cells[2].append(b);
+      setTimeout(() => { b.style.opacity = "0"; }, 6000);
+    }
+    return row;
+  }));
+  prevRanks = newRanks;
+  for (const tr of tbody.children) {
+    const before = oldTop.get(tr.dataset.engine);
+    if (before == null) continue;
+    const d = before - tr.getBoundingClientRect().top;
+    if (!d) continue;
+    tr.style.transition = "none";
+    tr.style.transform = `translateY(${d}px)`;
+    requestAnimationFrame(() => { tr.style.transition = ""; tr.style.transform = ""; });
+  }
+  document.getElementById("f-count").textContent =
+    visible.length === allRatings.length ? `${allRatings.length} engines`
+      : `Showing ${visible.length} of ${allRatings.length} engines`;
+  let message = "";
+  if (isCurrentSession()) {
+    if (!allRatings.length) {
+      if (filters.status === "active")
+        message = inactiveRatings.length ? "No active engines in this session. " : "No engines in this session. ";
+      else if (filters.status === "inactive") message = "No non-active engines in this session. ";
+      else message = "No engines in this session. ";
+    } else if (!visible.length) message = "No engines match the current filters. ";
+  } else {
+    message = (!allRatings.length ? "No rated games in this session. " : "") +
+      (allRatings.length && !visible.length ? "No engines match the current filters. " : "");
+  }
+  notice.textContent = message +
+    (lastSkipped ? `(${lastSkipped} unfinished/invalid games skipped)` : "");
+  if (isCurrentSession()) {
+    fetch("/health", { cache: "no-store" }).then(r => r.json()).then(h => {
+      for (const tr of tbody.children) {
+        const n = h.per_engine_left?.[tr.dataset.engine];
+        tr.cells[8].textContent = n == null ? "-" : n;
+      }
+      const eta = h.eta_minutes == null ? "ETA unknown" :
+        h.eta_minutes >= 60 ? `ETA ~${Math.floor(h.eta_minutes / 60)} h ${h.eta_minutes % 60} min` : `ETA ~${h.eta_minutes} min`;
+      document.getElementById("refresh").textContent =
+        `${h.left} games left to battle (${h.running} running, ${h.queued} queued, ${h.rate_per_min}/min). ${eta}. Auto-refreshes every 10 s.`;
+    }).catch(() => {});
+  }
+}
+async function updateEngineStatus(engine, status, button) {
+  if (status === "retired" && !confirm(`Retire ${engine}? It will leave active ratings and scheduling; its game history and last rating snapshot are kept.`))
+    return;
+  const label = button.textContent;
+  button.disabled = true;
+  button.textContent = "…";
+  statusMessage.textContent = "";
+  try {
+    const response = await fetch(`/engines/${encodeURIComponent(engine)}/status`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status }),
+    });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) throw Error(body?.error?.message || "Could not update engine status");
+    statusMessage.textContent = status === "retired"
+      ? `Retired ${engine}. Its history is retained; use Status: Non-active to restore it.`
+      : `Activated ${engine}. It will rejoin active ratings and scheduling.`;
+    await load();
+  } catch (error) {
+    button.disabled = false;
+    button.textContent = label;
+    statusMessage.textContent = error?.message || "Could not update engine status.";
+  }
+}
 async function load() {
   const serial = ++request;
   try {
     const r = await fetch(`/elo?session=${encodeURIComponent(picker.value)}`, { cache: "no-store" });
     if (!r.ok) throw Error();
-    const { ratings, skipped } = await r.json();
+    const { ratings, inactive = [], skipped } = await r.json();
     if (serial !== request) return;
-    const tbody = document.getElementById("rows");
-    // FLIP: remember where rows were, re-render, then slide them to new spots.
-    const oldTop = new Map();
-    for (const tr of tbody.children) oldTop.set(tr.dataset.engine, tr.getBoundingClientRect().top);
-    const moved = picker.value !== prevSession;
-    prevSession = picker.value;
-    const newRanks = new Map();
-    tbody.replaceChildren(...ratings.map((x, i) => {
-      newRanks.set(x.engine, i);
-      const row = document.createElement("tr");
-      row.dataset.engine = x.engine;
-      for (const value of [i + 1, x.engine, x.rating, x.games, x.wins, x.draws, x.losses, x.score_pct?.toFixed(1) ?? "-", ""])
-        row.insertCell().textContent = value;
-      if (i < 3) {
-        const m = document.createElement("span");
-        m.className = "medal " + "gsb"[i];
-        row.cells[0].append(m);
-      }
-      row.cells[2].className = "rating";
-      row.style.cursor = "pointer";
-      row.onclick = () => showGames(x.engine);
-      const delta = moved ? null : (prevRanks.get(x.engine) ?? i) - i;
-      if (delta) {
-        const b = document.createElement("span");
-        b.className = "delta " + (delta > 0 ? "up" : "down");
-        b.textContent = (delta > 0 ? "+" : "") + delta;
-        row.cells[2].append(b);
-        setTimeout(() => { b.style.opacity = "0"; }, 6000);
-      }
-      return row;
-    }));
-    prevRanks = newRanks;
-    for (const tr of tbody.children) {
-      const before = oldTop.get(tr.dataset.engine);
-      if (before == null) continue;
-      const d = before - tr.getBoundingClientRect().top;
-      if (!d) continue;
-      tr.style.transition = "none";
-      tr.style.transform = `translateY(${d}px)`;
-      requestAnimationFrame(() => { tr.style.transition = ""; tr.style.transform = ""; });
-    }
-    notice.textContent = (!ratings.length ? "No rated games in this session. " : "") +
-      (skipped ? `(${skipped} unfinished/invalid games skipped)` : "");
-    if (picker.value === "current") {
-      fetch("/health", { cache: "no-store" }).then(r => r.json()).then(h => {
-        for (const tr of tbody.children) {
-          const n = h.per_engine_left?.[tr.dataset.engine];
-          tr.cells[8].textContent = n == null ? "-" : n;
-        }
-        const eta = h.eta_minutes == null ? "ETA unknown" :
-          h.eta_minutes >= 60 ? `ETA ~${Math.floor(h.eta_minutes / 60)} h ${h.eta_minutes % 60} min` : `ETA ~${h.eta_minutes} min`;
-        document.getElementById("refresh").textContent =
-          `${h.left} games left to battle (${h.running} running, ${h.queued} queued, ${h.rate_per_min}/min). ${eta}. Auto-refreshes every 10 s.`;
-      }).catch(() => {});
-    }
+    activeRatings = (ratings ?? []).map(x => ({ ...x, status: x.status ?? "active" }));
+    inactiveRatings = isCurrentSession()
+      ? (inactive ?? []).map(x => ({ ...x, status: x.status ?? "retired" })) : [];
+    allRatings = statusPool();
+    lastSkipped = skipped;
+    document.getElementById("rating-note").textContent = [...activeRatings, ...inactiveRatings].some(x => x.rd != null)
+      ? "Glicko-2 ratings from completed games in this store (rating ± RD; 95% interval = rating ± 1.96 RD)."
+      : "ELO ratings from completed games in this store (K=32, base 1500).";
+    rebuildFilterOptions();
+    render();
   } catch { if (serial === request) notice.textContent = "Could not refresh this session."; }
 }
+for (const [id, key] of [["f-model", "model"], ["f-quant", "quant"], ["f-effort", "effort"], ["f-lang", "lang"]])
+  document.getElementById(id).onchange = e => { filters[key] = e.target.value; syncFilterUrl(); render(); };
+document.getElementById("f-status").onchange = e => {
+  filters.status = e.target.value;
+  statusMessage.textContent = "";
+  allRatings = statusPool();
+  rebuildFilterOptions();
+  syncFilterUrl();
+  render();
+};
+document.getElementById("f-sort").onchange = e => {
+  filters.sort = e.target.value; syncFilterUrl(); updateSortHeaders(); render();
+};
+document.getElementById("f-clear").onclick = () => {
+  Object.assign(filters, { status: "active", model: "", quant: "", effort: "", lang: "", sort: "rating-desc" });
+  document.getElementById("f-status").value = "active";
+  for (const id of ["f-model", "f-quant", "f-effort", "f-lang"]) document.getElementById(id).value = "";
+  document.getElementById("f-sort").value = "rating-desc";
+  allRatings = statusPool();
+  rebuildFilterOptions();
+  statusMessage.textContent = "";
+  syncFilterUrl(); updateSortHeaders(); render();
+};
+for (const th of document.querySelectorAll("th[data-sort]")) th.onclick = () => {
+  const [curKey, curDir] = filters.sort.split("-");
+  filters.sort = curKey === th.dataset.sort ? `${th.dataset.sort}-${curDir === "desc" ? "asc" : "desc"}` : `${th.dataset.sort}-desc`;
+  document.getElementById("f-sort").value = filters.sort;
+  syncFilterUrl(); updateSortHeaders(); render();
+};
 let gamesCache = null;
 async function showGames(engine) {
   const box = document.getElementById("detail");
@@ -144,13 +430,20 @@ async function showGames(engine) {
 function selectSession() {
   const current = picker.value === "current";
   const label = picker.selectedOptions[0].label;
+  const statusSelect = document.getElementById("f-status");
+  if (!current) { filters.status = "active"; statusSelect.value = "active"; }
+  else statusSelect.value = filters.status;
+  statusSelect.disabled = !current;
+  statusSelect.title = current ? "Filter engines by active status" : "Engine status is only editable in the current session";
+  statusMessage.textContent = "";
   document.getElementById("tournament").textContent = `· ${label}`;
-  document.title = `Engine ELO Leaderboard · ${label}`;
+  document.title = `Engine Rating Leaderboard · ${label}`;
   document.getElementById("refresh").textContent = current ? "Auto-refreshes every 10 s." : "Historical snapshot.";
   const url = new URL(location.href);
   if (current) url.searchParams.delete("session");
   else url.searchParams.set("session", picker.value);
   history.replaceState(null, "", url);
+  syncFilterUrl();
   document.getElementById("rows").replaceChildren();
   notice.textContent = "Loading…";
   load();

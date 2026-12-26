@@ -12,15 +12,16 @@ import { START_FEN, parseFen } from "./verify.ts";
 import { computeElo } from "./elo.ts";
 import { loadStore, backupSync } from "./store.ts";
 import { writerLock } from "./lock.ts";
+import { setEngineStatus } from "./registry.ts";
 
 // Private server with deterministic engines and no tournament data.
-async function setup(t: TestContext, games: Record<string, unknown>, limit = 8) {
+async function setup(t: TestContext, games: Record<string, unknown>, limit = 8, event = "season-2") {
   const root = mkdtempSync(join(tmpdir(), "chess-server-"));
-  mkdirSync(join(root, "season-2"));
-  const state = join(root, "season-2", "games.json");
+  mkdirSync(join(root, event));
+  const state = join(root, event, "games.json");
   const port = randomInt(20000, 30000);
   for (const dir of ["ts", "openapi", "engines"]) mkdirSync(join(root, dir));
-  for (const file of ["ts/server.ts", "ts/verify.ts", "ts/score.ts", "ts/piece-square.json", "ts/elo.ts", "ts/store.ts", "ts/lock.ts", "ts/sessions.ts",
+  for (const file of ["ts/server.ts", "ts/verify.ts", "ts/score.ts", "ts/piece-square.json", "ts/elo.ts", "ts/glicko.ts", "ts/formats.ts", "ts/qualification.ts", "ts/store.ts", "ts/lock.ts", "ts/sessions.ts", "ts/registry.ts",
                       "openapi/openapi.json", "watch.html", "leaderboard.html"])
     copyFileSync(new URL("../" + file, import.meta.url), join(root, file));
   const tokens = { private_session: ["old", "white"] };
@@ -82,7 +83,13 @@ time.sleep(10)
 
 test("leaderboard uses the active tournament, and manual sessions enforce turns and deadlines", async t => {
   const { url, get } = await setup(t, {});
-  assert.match(await (await fetch(url + "/leaderboard")).text(), /id="tournament">· Season 2</);
+  const leaderboard = await (await fetch(url + "/leaderboard")).text();
+  assert.match(leaderboard, /id="tournament">· Season 2</);
+  // Filters (model/quant/effort/language) and ELO / Score% sorting are client-side.
+  for (const id of ["f-model", "f-quant", "f-effort", "f-lang", "f-sort", "f-clear"])
+    assert.match(leaderboard, new RegExp(`id="${id}"`), `leaderboard missing ${id}`);
+  assert.match(leaderboard, /value="score-desc"/);
+  assert.match(leaderboard, /function parseEngineName/);
   const post = (path: string, data: object, token = "") => fetch(url + path,
     { method: "POST", headers: { "X-Session-Token": token }, body: JSON.stringify(data) });
   for (const time_limit of [0, -1, "1", true]) assert.equal((await post("/games", { time_limit })).status, 400);
@@ -111,6 +118,128 @@ test("leaderboard uses the active tournament, and manual sessions enforce turns 
   assert.equal((await get(path)).status, "checkmate");
   assert.equal((await get(path + "/moves")).moves.length, 4);
   assert.deepEqual((await get("/elo")).ratings.map(r => r.rating), [1516, 1484]);
+});
+
+test("Season 4 rating endpoint uses Glicko-2 with uncertainty", async t => {
+  const game = { players: { white: "A", black: "B" }, status: "checkmate", winner: "white", end_reason: "checkmate", created: 1 };
+  const app = await setup(t, { g: game }, 8, "season-4");
+  writeFileSync(join(app.root, "season-4", "manifest.json"), JSON.stringify({ engines: ["A", "B", "unplayed"] }));
+  const ratings = (await app.get("/elo")).ratings;
+  assert.equal(ratings.length, 3);
+  const a = ratings.find(r => r.engine === "A");
+  assert.equal(a.rating, 1662);
+  assert.equal(a.rd, 290);
+  assert.deepEqual(a.rating_95, [1093, 2231]);
+  assert.equal("elo_95" in a, false);
+  const unplayed = ratings.find(r => r.engine === "unplayed");
+  assert.equal(unplayed.rating, 1500);
+  assert.equal(unplayed.rd, 350);
+  assert.deepEqual(unplayed.rating_95, [814, 2186]);
+  assert.equal(unplayed.unplayed, true);
+});
+
+test("retiring an engine removes it from active ratings, health and duplicates while preserving its last snapshot", async t => {
+  const games = {
+    ab: { players: { white: "A", black: "B" }, status: "checkmate", winner: "white", end_reason: "checkmate", created: 1 },
+    bc: { players: { white: "B", black: "C" }, status: "checkmate", winner: "white", end_reason: "checkmate", created: 2 },
+    ca: { players: { white: "C", black: "A" }, status: "checkmate", winner: "white", end_reason: "checkmate", created: 3 },
+  };
+  const app = await setup(t, games, 8, "season-4");
+  const dir = join(app.root, "season-4");
+  mkdirSync(join(dir, "submissions"), { recursive: true });
+  writeFileSync(join(dir, "submissions", "A.json"), JSON.stringify({
+    model: "m", vendor: "v", thinking: "high", language: "Python", prompt_sha256: "p", sha256: { "engine.py": "abc" },
+  }));
+  const manifest = {
+    event: "season-4", engines: ["A", "B", "C"],
+    tasks: {
+      ab: { white: "A", black: "B", quota: 1, gids: ["ab"], status: "done" },
+      bc: { white: "B", black: "C", quota: 1, gids: ["bc"], status: "done" },
+      ca: { white: "C", black: "A", quota: 1, gids: ["ca"], status: "done" },
+      ab2: { white: "A", black: "B", quota: 1, gids: [], status: "pending" },
+      bc2: { white: "B", black: "C", quota: 1, gids: [], status: "pending" },
+    },
+  };
+  writeFileSync(join(dir, "manifest.json"), JSON.stringify(manifest));
+  const post = (path: string, data: object) => fetch(app.url + path, { method: "POST", body: JSON.stringify(data) });
+  const initial = await app.get("/elo");
+  assert.equal(initial.ratings.length, 3);
+  assert.deepEqual(initial.inactive, []);
+  const beforeA = initial.ratings.find(r => r.engine === "A");
+  assert(beforeA && beforeA.games === 2);
+  assert.equal((await post("/engines/A/status", { status: "paused" })).status, 400);
+  assert.equal((await post("/engines/Z/status", { status: "retired" })).status, 404);
+  assert.equal((await post("/engines/A/status", { status: "retired", reason: 123 })).status, 400);
+
+  const retired = await post("/engines/A/status", { status: "retired", reason: "weak benchmark" });
+  assert.equal(retired.status, 200);
+  const record: any = await retired.json();
+  assert.equal(record.engine, "A");
+  assert.equal(record.previous_status, "active");
+  assert.equal(record.status, "retired");
+  assert.equal(record.reason, "weak benchmark");
+  assert.equal(record.last_rating.rating, beforeA.rating);
+  assert.equal(record.history.length, 1);
+  assert.match(record.config_fingerprint, /^[0-9a-f]{64}$/);
+  assert.match(record.submission_fingerprint, /^[0-9a-f]{64}$/);
+  const repeat: any = await (await post("/engines/A/status", { status: "retired" })).json();
+  assert.equal(repeat.previous_status, "retired");
+  assert.equal(repeat.history.length, 1);
+
+  const afterRetire = await app.get("/elo");
+  assert.deepEqual(afterRetire.ratings.map(r => r.engine).sort(), ["B", "C"]);
+  assert.deepEqual(afterRetire.ratings.map(r => r.rating), [1662, 1338]);
+  assert.equal(afterRetire.ratings.every(r => r.games === 1), true);
+  assert.equal(afterRetire.inactive.length, 1);
+  assert.equal(afterRetire.inactive[0].engine, "A");
+  assert.equal(afterRetire.inactive[0].status, "retired");
+  assert.equal(afterRetire.inactive[0].reason, "weak benchmark");
+  assert.equal(afterRetire.inactive[0].rating, beforeA.rating);
+  assert.equal(afterRetire.inactive[0].last_rating.rating, beforeA.rating);
+  assert.deepEqual(afterRetire.inactive[0].rating_95, beforeA.rating_95);
+  const health = await app.get("/health");
+  assert.equal(health.left, 1);
+  assert.deepEqual(health.per_engine_left, { B: 1, C: 1 });
+
+  const activated: any = await (await post("/engines/A/status", { status: "active" })).json();
+  assert.equal(activated.status, "active");
+  assert.equal(activated.reason, "");
+  assert.equal(activated.last_rating.rating, beforeA.rating);
+  assert.equal(activated.history.length, 2);
+  const restored = await app.get("/elo");
+  assert.equal(restored.ratings.length, 3);
+  assert.equal(restored.ratings.find(r => r.engine === "A").rating, beforeA.rating);
+  assert.equal(restored.ratings.find(r => r.engine === "B").games, 2);
+  assert.deepEqual(restored.inactive, []);
+
+  // Direct registry edits (CLI or another process) also invalidate the server cache.
+  setEngineStatus(dir, "B", "retired", { reason: "external edit", config_fingerprint: "x" });
+  const external = await app.get("/elo");
+  assert.deepEqual(external.ratings.map(r => r.engine).sort(), ["A", "C"]);
+  assert.equal(external.inactive.some(r => r.engine === "B" && r.reason === "external edit"), true);
+  await post("/engines/B/status", { status: "active" });
+  const both = await app.get("/elo");
+  assert.equal(both.ratings.length, 3);
+  assert.deepEqual(both.inactive, []);
+});
+
+test("battle submission rejects inactive engines and engine listing hides them", async t => {
+  const app = await setup(t, {}, 8, "season-2");
+  const post = (path: string, data: object) => fetch(app.url + path, { method: "POST", body: JSON.stringify(data) });
+  const body = { status: "retired", reason: "old build" };
+  assert.equal((await post("/engines/ready/status", body)).status, 409);
+  const dir = join(app.root, "season-2");
+  writeFileSync(join(dir, "manifest.json"), JSON.stringify({ engines: ["ready", "mate"] }));
+  setEngineStatus(dir, "ready", "retired", { reason: "old build", config_fingerprint: "cfg" });
+  const listed = await app.get("/engines");
+  assert.equal(listed.engines.includes("ready"), false);
+  assert.equal(listed.engines.includes("mate"), true);
+  const rejected = await post("/battles", { white: "ready", black: "mate", games: 1 });
+  assert.equal(rejected.status, 409);
+  assert.equal((await rejected.json()).error.code, "engine_inactive");
+  const accepted = await post("/battles", { white: "mate", black: "missing", games: 1 });
+  assert.equal(accepted.status, 201);
+  assert.equal((await accepted.json()).games.length, 1);
 });
 
 test("session selector isolates historical ratings and never returns paths or tokens", async t => {
@@ -207,10 +336,10 @@ test("broken pipes and spawn failures release slots shared by restored and new g
     castling: "KQkq", ep: null, halfmove: 0, turn: "white", reps: {}, players: { white: "broken", black: "mate" } };
   const app = await setup(t, { first: game, second: { ...game, players: { white: "missing", black: "mate" } } }, 1);
   const { get, url } = app;
-  assert.deepEqual(await get("/health"), { running: 1, queued: 1, limit: 1 });
+  assert.partialDeepStrictEqual(await get("/health"), { running: 1, queued: 1, limit: 1 });
   const res = await fetch(url + "/battles", { method: "POST", body: JSON.stringify({ white: "mate", black: "mate", games: 2 }) });
   const [id, removed] = (await res.json()).games;
-  assert.deepEqual(await get("/health"), { running: 1, queued: 3, limit: 1 });
+  assert.partialDeepStrictEqual(await get("/health"), { running: 1, queued: 3, limit: 1 });
   await fetch(url + "/games/" + removed, { method: "DELETE" });
   assert.equal((await get("/health")).queued, 2);
   writeFileSync(join(app.root, "release"), "");
@@ -219,7 +348,7 @@ test("broken pipes and spawn failures release slots shared by restored and new g
   assert.match(app.log, /broken game=first ply=2: .*EPIPE/);
   assert.match(app.log, /missing game=second ply=0: .*ENOENT/);
   assert.equal((await get("/games/" + id)).status, "checkmate");
-  assert.deepEqual(await get("/health"), { running: 0, queued: 0, limit: 1 });
+  assert.partialDeepStrictEqual(await get("/health"), { running: 0, queued: 0, limit: 1 });
 });
 
 test("watch snapshots carry notation; only finished games count toward history pages", async t => {

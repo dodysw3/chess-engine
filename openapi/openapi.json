@@ -428,7 +428,7 @@
         ],
         "operationId": "listEngines",
         "summary": "List available engines",
-        "description": "Names of every registered engine (engines/*/engine.py @register).",
+        "description": "Names of active engines available to the current tournament. In Season 4 this is the qualified field; otherwise built-in and external engines. Engines marked retired or rejected in the event registry are hidden.",
         "responses": {
           "200": {
             "description": "Engine names.",
@@ -512,6 +512,22 @@
           },
           "400": {
             "description": "Unknown engine or bad games count."
+          },
+          "409": {
+            "description": "An engine is inactive in the event registry, or the request targets a different event store.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "engine_inactive",
+                    "message": "engine is not active"
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -522,20 +538,43 @@
         "responses": {
           "200": {
             "description": "Available sessions, current first",
-            "content": { "application/json": { "schema": {
-              "type": "array", "items": { "type": "object", "properties": {
-                "id": { "type": "string" }, "label": { "type": "string" }
-              } }
-            } } }
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "label": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
     },
     "/elo": {
       "get": {
-        "summary": "ELO ratings per engine",
-        "parameters": [{ "in": "query", "name": "session", "description": "ID from /elo/sessions", "schema": { "type": "string", "default": "current" } }],
-        "description": "Standard ELO (K=32, base 1500) computed from all finished games. Games ended by engine error are excluded.",
+        "summary": "Ratings per engine (Glicko-2 in Season 4, ELO earlier)",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "session",
+            "description": "ID from /elo/sessions",
+            "schema": {
+              "type": "string",
+              "default": "current"
+            }
+          }
+        ],
+        "description": "Season 4 stores and archives use Glicko-2 (base 1500, RD 350, volatility 0.06, tau 0.5), with placement games batched into manifest-round rating periods; earlier seasons retain standard ELO (K=32, base 1500). Glicko rows include rating deviation, a 95% rating interval and volatility. Games ended by engine error are excluded. Current ratings include only active manifest engines and games between them; inactive registry entries are returned separately in `inactive` with their status, reason and last rating snapshot. For stores without a manifest (including historical archives) the response is the unmodified rating table.",
         "responses": {
           "200": {
             "description": "Rating table",
@@ -554,6 +593,21 @@
                           },
                           "rating": {
                             "type": "integer"
+                          },
+                          "rd": {
+                            "type": "integer",
+                            "description": "Glicko-2 rating deviation (Season 4 rows only)"
+                          },
+                          "rating_95": {
+                            "type": "array",
+                            "items": {
+                              "type": "integer"
+                            },
+                            "description": "95% Glicko-2 interval: rating ± 1.96 RD (Season 4 rows only)"
+                          },
+                          "volatility": {
+                            "type": "number",
+                            "description": "Glicko-2 volatility (Season 4 rows only)"
                           },
                           "games": {
                             "type": "integer"
@@ -578,8 +632,220 @@
                     },
                     "skipped": {
                       "type": "integer"
+                    },
+                    "inactive": {
+                      "type": "array",
+                      "description": "Retired or rejected engines in the current manifest, excluded from active ratings. Empty when all manifest engines are active.",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "engine",
+                          "status",
+                          "rating"
+                        ],
+                        "properties": {
+                          "engine": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "retired",
+                              "rejected"
+                            ]
+                          },
+                          "reason": {
+                            "type": "string"
+                          },
+                          "updated_at": {
+                            "type": "number"
+                          },
+                          "rating": {
+                            "type": "integer"
+                          },
+                          "rd": {
+                            "type": "integer"
+                          },
+                          "rating_95": {
+                            "type": "array",
+                            "items": {
+                              "type": "integer"
+                            }
+                          },
+                          "volatility": {
+                            "type": "number"
+                          },
+                          "elo_95": {
+                            "type": "array",
+                            "items": {
+                              "type": "integer"
+                            }
+                          },
+                          "games": {
+                            "type": "integer"
+                          },
+                          "wins": {
+                            "type": "integer"
+                          },
+                          "draws": {
+                            "type": "integer"
+                          },
+                          "losses": {
+                            "type": "integer"
+                          },
+                          "score_pct": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "points": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "match_points": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "unplayed": {
+                            "type": "boolean"
+                          },
+                          "last_rating": {
+                            "type": [
+                              "object",
+                              "null"
+                            ],
+                            "description": "Full rating row captured when the engine became inactive, or null."
+                          }
+                        }
+                      }
                     }
                   }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/engines/{name}/status": {
+      "post": {
+        "tags": [
+          "engines"
+        ],
+        "operationId": "setEngineStatus",
+        "summary": "Retire, reject or reactivate a tournament engine",
+        "description": "Updates the event registry for an engine in the current manifest. Retiring or rejecting captures the engine's current rating row in `last_rating` before removing it from active ratings, scheduling and health counts. Reactivating preserves the last snapshot and history. Setting the same status is an idempotent no-op. Requires a manifest; archived sessions and stores without a manifest return 409.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Manifest engine name."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "status"
+                ],
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "active",
+                      "retired",
+                      "rejected"
+                    ]
+                  },
+                  "reason": {
+                    "type": "string",
+                    "maxLength": 500,
+                    "description": "Optional organizer note, e.g. weak benchmark or duplicate configuration."
+                  }
+                }
+              },
+              "example": {
+                "status": "retired",
+                "reason": "weak benchmark"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated registry record, including previous_status and append-only history.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/EngineStatusRecord"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "engine": {
+                          "type": "string"
+                        },
+                        "previous_status": {
+                          "type": "string",
+                          "enum": [
+                            "active",
+                            "retired",
+                            "rejected"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid status, reason longer than 500 characters, or malformed body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Engine is not in the current manifest.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "No tournament manifest exists for this store.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              },
+              "example": {
+                "error": {
+                  "code": "no_manifest",
+                  "message": "no tournament manifest for this store"
                 }
               }
             }
@@ -878,11 +1144,82 @@
                   "not_your_color",
                   "game_over",
                   "not_found",
-                  "bad_request"
+                  "bad_request",
+                  "engine_inactive",
+                  "no_manifest"
                 ]
               },
               "message": {
                 "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "EngineStatusRecord": {
+        "type": "object",
+        "required": [
+          "status",
+          "updated_at",
+          "history"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "retired",
+              "rejected"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "number",
+            "description": "Unix seconds."
+          },
+          "config_fingerprint": {
+            "type": "string",
+            "description": "SHA-256 of model, vendor, effort, language and prompt hash; excludes engine name."
+          },
+          "submission_fingerprint": {
+            "type": "string",
+            "description": "SHA-256 of the configuration fingerprint and built file hashes."
+          },
+          "last_rating": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "history": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "status",
+                "at"
+              ],
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "active",
+                    "retired",
+                    "rejected"
+                  ]
+                },
+                "at": {
+                  "type": "number"
+                },
+                "reason": {
+                  "type": "string"
+                },
+                "rating": {
+                  "type": "object",
+                  "description": "Rating snapshot when the engine became inactive."
+                }
               }
             }
           }

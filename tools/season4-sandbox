@@ -1,0 +1,54 @@
+#!/bin/bash
+# Trusted wrapper. No host environment, sockets, home, Git checkout or host /tmp.
+set -euo pipefail
+mode=$1; work=$2; shift 2
+case "$mode" in
+  build) mount=--bind ;;
+  play) mount=--ro-bind ;;
+  *) exit 2 ;;
+esac
+args=(--unshare-all --die-with-parent --new-session --cap-drop ALL --clearenv
+  --ro-bind /usr /usr --tmpfs /usr/local --tmpfs /usr/lib/git-core
+  --ro-bind /dev/null /usr/bin/git --ro-bind /dev/null /usr/bin/git-shell
+  --symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib64 /lib64
+  --dev /dev --proc /proc --tmpfs /tmp --dir /tmp/home
+  --ro-bind /etc/alternatives /etc/alternatives
+  --setenv HOME /tmp/home --setenv LANG C.UTF-8 --setenv PYTHONDONTWRITEBYTECODE 1
+  --setenv PATH /tools:/go/bin:/rust/bin:/moon/bin:/usr/bin:/bin --setenv GOTOOLCHAIN local
+  --setenv GOPROXY off --setenv CARGO_NET_OFFLINE true
+  "$mount" "$work" /engine --chdir /engine)
+for d in /etc/java-*-openjdk; do [[ ! -d $d ]] || args+=(--ro-bind "$d" "$d"); done
+args+=(--ro-bind "${SEASON4_NODE:-$(node -p process.execPath)}" /tools/node)
+if [[ $mode == build ]]; then
+  deps=$(dirname "$(realpath "$0")")/ts-check/node_modules
+  if [[ ! -f $deps/typescript/bin/tsc ]]; then
+    echo 'Install build tools: npm ci --prefix tools/ts-check --ignore-scripts' >&2
+    exit 1
+  fi
+  args+=(--ro-bind "$deps/typescript" /node_modules/typescript
+         --ro-bind "$deps/@types/node" /node_modules/@types/node
+         --ro-bind "$deps/undici-types" /node_modules/undici-types
+         --symlink /node_modules/typescript/bin/tsc /tools/tsc
+         --ro-bind "$deps/pyright" /node_modules/pyright
+         --symlink /node_modules/pyright/index.js /tools/pyright
+         --ro-bind "$(command -v ruff)" /tools/ruff
+         --setenv RUFF_CACHE_DIR /tmp/ruff --setenv CHECKPOINT_DISABLE 1)
+  if [[ -d /usr/local/go ]]; then args+=(--ro-bind /usr/local/go /go); fi
+  if command -v rustc >/dev/null; then args+=(--ro-bind "$(rustc --print sysroot)" /rust); fi
+  if command -v blood >/dev/null; then
+    args+=(--ro-bind "$(dirname "$(realpath "$(command -v blood)")")" /blood
+           --symlink /blood/blood /tools/blood)
+  fi
+  if command -v moon >/dev/null; then
+    moon_root=$(dirname "$(dirname "$(realpath "$(command -v moon)")")")
+    args+=(--ro-bind "$moon_root" /moon --setenv MOON_HOME /moon)
+  fi
+  blood_skill=$(dirname "$(realpath "$0")")/blood-skill
+  if [[ -f $blood_skill/SKILL.md ]]; then args+=(--ro-bind "$blood_skill" /skills/blood); fi
+  moonbit_skills=$(dirname "$(realpath "$0")")/moonbit-skills
+  if [[ -f $moonbit_skills/moonbit-orientation/SKILL.md && -f $moonbit_skills/moonbit-agent-guide/SKILL.md ]]; then
+    args+=(--ro-bind "$moonbit_skills" /skills/moonbit-skills)
+  fi
+fi
+ulimit -c 0
+exec /usr/bin/bwrap "${args[@]}" -- "$@"
